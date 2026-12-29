@@ -8,6 +8,10 @@ function storePath() {
 
 const DEFAULTS = {
   theme: 'dark',       // 'dark' | 'light'
+  windowMode: 'kiosk',   // 'kiosk' | 'fullscreen' | 'borderless' | 'windowed'
+  appScale: 100,         // percent — zoom applied to the launcher itself
+  skin: 'classic',       // 'classic' | 'streaming' — owns the chrome only
+  homeLayout: 'grid',   // 'grid' | 'list' | 'carousel' — owns the tiles
   background: {
     mode: 'theme',       // 'theme' | 'color' | 'image' | 'slideshow'
     color: '#1DB954',     // used when mode === 'color'
@@ -29,6 +33,10 @@ const DEFAULTS = {
   updates: {
     autoCheck: false,    // whether to check for updates on a schedule, unattended
     lastChecked: null,    // ISO timestamp of the last check (manual or automatic), or null
+  },
+  apps: {
+    favourites: [],   // desktop entry ids, in the order pinned
+    recents: [],       // [{ id, at }] newest first, capped
   },
   spotify: {
     pinnedPlaylistIds: [],  // playlist ids pinned to the front of "Your Playlists"
@@ -76,6 +84,7 @@ function load() {
     },
     font: { ...DEFAULTS.font, ...saved.font },
     updates: { ...DEFAULTS.updates, ...saved.updates },
+    apps: { ...DEFAULTS.apps, ...saved.apps },
     spotify: { ...DEFAULTS.spotify, ...saved.spotify },
     location: { ...DEFAULTS.location, ...saved.location },
     weather: { ...DEFAULTS.weather, ...saved.weather },

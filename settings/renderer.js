@@ -6,17 +6,42 @@ function showPane(name) {
   navItems.forEach((n) => n.classList.toggle('active', n.dataset.pane === name));
   panes.forEach((p) => p.classList.toggle('active', p.id === `pane-${name}`));
 
+  if (name === 'info') { loadInfo(); refreshAutostart(); }
+  if (name === 'audio') refreshAudio();
+  if (name === 'display') refreshDisplay();
   if (name === 'connections') refreshConnections();
   if (name === 'storage') refreshStorage();
   if (name === 'appearance') refreshAppearance();
   if (name === 'updates') refreshUpdates();
-  if (name === 'location') refreshLocation();
-  if (name === 'weather') refreshWeatherDisplay();
+  if (name === 'location') { refreshLocation(); refreshWeatherDisplay(); }
   if (name === 'shortcuts') refreshShortcuts();
+  if (name === 'tiles') refreshTiles();
   if (name === 'phone') refreshPhone();
 }
 
 navItems.forEach((n) => n.addEventListener('click', () => showPane(n.dataset.pane)));
+
+// The Settings window has its own document, so the font preference has to
+// be applied here too — it was only ever set on the launcher, which is why
+// the scale appeared to do nothing in here.
+function applySettingsFont(font) {
+  const root = document.documentElement;
+  if (!font) return;
+
+  const stacks = {
+    roboto: "'CL Roboto', sans-serif",
+    'open-sans': "'CL Open Sans', sans-serif",
+    merriweather: "'CL Merriweather', serif",
+    'jetbrains-mono': "'CL JetBrains Mono', monospace",
+  };
+  const stack = stacks[font.family];
+  if (stack) root.style.setProperty('--user-font-family', stack);
+  else root.style.removeProperty('--user-font-family');
+
+  root.style.setProperty('--user-font-scale', String((font.scale || 100) / 100));
+}
+
+document.getElementById('nav-back').addEventListener('click', () => window.close());
 
 // ---------- Info pane ----------
 async function loadInfo() {
@@ -333,10 +358,33 @@ async function refreshAppearance() {
   document.querySelectorAll('.theme-btn[data-theme]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.theme === settings.theme);
   });
+  document.querySelectorAll('.theme-btn[data-skin]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.skin === (settings.skin || 'classic'));
+  });
+  document.querySelectorAll('.theme-btn[data-layout]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.layout === (settings.homeLayout || 'grid'));
+  });
 
   // Background
   const bg = settings.background;
-  document.querySelectorAll('.theme-btn[data-bg-mode]').forEach((btn) => {
+  document.querySelectorAll('.theme-btn[data-skin]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.skin === (settings.skin || 'classic'));
+  });
+  document.querySelectorAll('.theme-btn[data-skin]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    await window.settingsAPI.setSkin(btn.dataset.skin);
+    refreshAppearance();
+  });
+});
+
+document.querySelectorAll('.theme-btn[data-layout]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    await window.settingsAPI.setHomeLayout(btn.dataset.layout);
+    refreshAppearance();
+  });
+});
+
+document.querySelectorAll('.theme-btn[data-bg-mode]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.bgMode === bg.mode);
   });
   document.querySelectorAll('.bg-mode-panel').forEach((panel) => panel.classList.remove('active'));
@@ -383,6 +431,20 @@ document.querySelectorAll('.theme-btn[data-theme]').forEach((btn) => {
   });
 });
 
+document.querySelectorAll('.theme-btn[data-skin]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    await window.settingsAPI.setSkin(btn.dataset.skin);
+    refreshAppearance();
+  });
+});
+
+document.querySelectorAll('.theme-btn[data-layout]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    await window.settingsAPI.setHomeLayout(btn.dataset.layout);
+    refreshAppearance();
+  });
+});
+
 document.querySelectorAll('.theme-btn[data-bg-mode]').forEach((btn) => {
   btn.addEventListener('click', async () => {
     const mode = btn.dataset.bgMode;
@@ -418,6 +480,7 @@ document.getElementById('clear-background-btn').addEventListener('click', async 
 // ---- Font controls ----
 document.getElementById('font-family-select').addEventListener('change', async (e) => {
   await window.settingsAPI.setFont({ family: e.target.value });
+  applySettingsFont((await window.settingsAPI.getAppSettings()).font);
   refreshAppearance();
 });
 
@@ -431,6 +494,7 @@ document.getElementById('font-scale').addEventListener('input', (e) => {
 });
 document.getElementById('font-scale').addEventListener('change', async (e) => {
   await window.settingsAPI.setFont({ scale: Number(e.target.value) });
+  applySettingsFont((await window.settingsAPI.getAppSettings()).font);
 });
 
 document.getElementById('font-color').addEventListener('change', async (e) => {
@@ -460,6 +524,12 @@ async function refreshUpdates() {
     window.settingsAPI.getAppVersion(),
   ]);
   document.getElementById('update-current-version').textContent = version;
+  const repoResult = await window.settingsAPI.getUpdateRepo();
+  // Read-only: the release source is a property of the build, not a
+  // per-machine preference, so it lives in config.json rather than being
+  // editable here.
+  document.getElementById('update-repo').textContent =
+    repoResult.repo || 'Not set — add "updates": { "repo": "owner/name" } to config.json';
   document.getElementById('update-last-checked').textContent = formatCheckedAt(settings.updates.lastChecked);
   document.getElementById('auto-update-toggle').checked = settings.updates.autoCheck;
   document.getElementById('update-status').textContent = '';
@@ -477,11 +547,14 @@ document.getElementById('check-update-btn').addEventListener('click', async () =
   if (!result.ok) {
     statusEl.textContent = `Couldn't check for updates: ${result.error}`;
   } else if (!result.configured) {
-    statusEl.textContent = "Update checking isn't set up yet.";
+    statusEl.textContent = result.error || "Update checking isn't set up yet.";
+  } else if (result.noReleases) {
+    statusEl.textContent = 'No releases published on GitHub yet.';
   } else if (result.updateAvailable) {
-    statusEl.textContent = `Update available: v${result.latestVersion}`;
+    statusEl.innerHTML = `Update available: <strong>v${result.latestVersion}</strong>`
+      + (result.releaseUrl ? ` — <a href="${result.releaseUrl}" target="_blank">release notes</a>` : '');
   } else {
-    statusEl.textContent = "You're on the latest version.";
+    statusEl.textContent = `You're on the latest version (v${result.currentVersion}).`;
   }
 
   if (result.ok) {
@@ -717,6 +790,221 @@ document.querySelectorAll('[data-weather-field]').forEach((cb) => {
   });
 });
 
+// ---------- Audio pane ----------
+function renderAudioDevice(dev, container) {
+  const row = document.createElement('div');
+  row.className = 'list-row';
+  row.innerHTML = `
+    <div class="list-row-main">
+      <span class="list-row-name${dev.isDefault ? ' connected' : ''}">${dev.description || dev.name}</span>
+      <span class="list-row-sub">${dev.isDefault ? 'Default device' : 'Available'}</span>
+    </div>
+  `;
+
+  const controls = document.createElement('div');
+  controls.className = 'device-meta';
+
+  // Volume reads null on devices that don't report one; showing a slider
+  // that can't do anything would be worse than leaving it out.
+  if (dev.volume != null) {
+    const slider = document.createElement('input');
+    slider.type = 'range'; slider.min = '0'; slider.max = '150'; slider.step = '5';
+    slider.value = String(dev.volume);
+    slider.style.maxWidth = '180px';
+    const label = document.createElement('span');
+    label.className = 'battery-pct';
+    label.textContent = `${dev.volume}%`;
+    slider.addEventListener('input', () => { label.textContent = `${slider.value}%`; });
+    slider.addEventListener('change', async () => {
+      const res = await window.settingsAPI.audioSetVolume({ kind: dev.kind, name: dev.name, percent: Number(slider.value) });
+      if (!res.ok) document.getElementById('audio-error').textContent = res.error;
+    });
+    controls.appendChild(slider);
+    controls.appendChild(label);
+  }
+
+  const mute = document.createElement('button');
+  mute.className = 'btn btn-small' + (dev.muted ? '' : ' btn-secondary');
+  mute.textContent = dev.muted ? 'Unmute' : 'Mute';
+  mute.addEventListener('click', async () => {
+    const res = await window.settingsAPI.audioSetMute({ kind: dev.kind, name: dev.name, muted: !dev.muted });
+    if (!res.ok) document.getElementById('audio-error').textContent = res.error;
+    refreshAudio();
+  });
+
+  row.appendChild(controls);
+  if (!dev.isDefault) {
+    const use = document.createElement('button');
+    use.className = 'btn btn-small';
+    use.textContent = 'Use this';
+    use.addEventListener('click', async () => {
+      const res = await window.settingsAPI.audioSetDefault({ kind: dev.kind, name: dev.name });
+      if (!res.ok) document.getElementById('audio-error').textContent = res.error;
+      refreshAudio();
+    });
+    row.appendChild(use);
+  }
+  row.appendChild(mute);
+  container.appendChild(row);
+}
+
+async function refreshAudio() {
+  const outs = document.getElementById('audio-outputs');
+  const ins = document.getElementById('audio-inputs');
+  const err = document.getElementById('audio-error');
+  err.textContent = '';
+
+  const result = await window.settingsAPI.audioDevices();
+  const installBox = document.getElementById('audio-install');
+
+  if (!result.ok) {
+    // Offer to install only when the tool is actually missing. Any other
+    // failure is a real error and shouldn't suggest installing something.
+    const missing = /not found/i.test(result.error || '');
+    installBox.style.display = missing ? '' : 'none';
+    err.textContent = missing ? '' : result.error;
+    outs.innerHTML = ''; ins.innerHTML = '';
+    return;
+  }
+
+  // Detected — the prompt disappears and the pane behaves normally.
+  installBox.style.display = 'none';
+
+  outs.innerHTML = '';
+  ins.innerHTML = '';
+  if (!result.outputs.length) outs.innerHTML = '<div class="empty-note">No outputs found.</div>';
+  if (!result.inputs.length) ins.innerHTML = '<div class="empty-note">No inputs found.</div>';
+  result.outputs.forEach((d) => renderAudioDevice(d, outs));
+  result.inputs.forEach((d) => renderAudioDevice(d, ins));
+}
+
+document.getElementById('audio-install-btn').addEventListener('click', async (e) => {
+  const btn = e.target;
+  const err = document.getElementById('audio-error');
+  btn.disabled = true;
+  btn.textContent = 'Installing…';
+  err.textContent = 'Authorise the install when prompted.';
+
+  const result = await window.settingsAPI.audioInstallTools();
+  btn.disabled = false;
+  btn.textContent = 'Install PulseAudio utils';
+  err.textContent = result.ok ? '' : result.error;
+  refreshAudio();
+});
+
+// ---------- Display pane ----------
+async function refreshDisplay() {
+  const container = document.getElementById('display-list');
+  const err = document.getElementById('display-error');
+  err.textContent = '';
+
+  const settings = await window.settingsAPI.getAppSettings();
+  const scale = settings.appScale || 100;
+  document.getElementById('app-scale').value = scale;
+  document.getElementById('app-scale-value').textContent = `${scale}%`;
+
+  document.querySelectorAll('[data-window-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.windowMode === (settings.windowMode || 'kiosk'));
+  });
+
+  const result = await window.settingsAPI.displayList();
+  if (!result.ok) {
+    err.textContent = result.error;
+    container.innerHTML = '';
+    return;
+  }
+  if (!result.outputs.length) {
+    container.innerHTML = '<div class="empty-note">No connected displays found.</div>';
+    return;
+  }
+
+  container.innerHTML = '';
+  result.outputs.forEach((out) => {
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    row.innerHTML = `
+      <div class="list-row-main">
+        <span class="list-row-name connected">${out.name}${out.primary ? ' · primary' : ''}</span>
+        <span class="list-row-sub">Currently ${out.currentMode || 'unknown'}${out.currentRate ? ' @ ' + out.currentRate + ' Hz' : ''}</span>
+      </div>
+    `;
+
+    const select = document.createElement('select');
+    // Flattened to resolution@rate: picking them separately means an
+    // invalid pair is selectable, and xrandr just rejects it.
+    out.modes.forEach((m) => {
+      m.rates.forEach((r) => {
+        const opt = document.createElement('option');
+        opt.value = JSON.stringify({ resolution: m.resolution, rate: r.rate });
+        opt.textContent = `${m.resolution} @ ${r.rate} Hz`;
+        opt.selected = r.active;
+        select.appendChild(opt);
+      });
+    });
+    select.addEventListener('change', async () => {
+      const { resolution, rate } = JSON.parse(select.value);
+      err.textContent = `Applying ${resolution} @ ${rate} Hz…`;
+      const res = await window.settingsAPI.displaySetMode({ output: out.name, resolution, rate });
+      err.textContent = res.ok ? '' : `Couldn't apply that mode: ${res.error}`;
+      refreshDisplay();
+    });
+    row.appendChild(select);
+    container.appendChild(row);
+  });
+}
+
+document.querySelectorAll('[data-window-mode]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const res = await window.settingsAPI.setWindowMode(btn.dataset.windowMode);
+    if (!res.ok) document.getElementById('display-error').textContent = res.error;
+    refreshDisplay();
+  });
+});
+
+document.getElementById('app-scale').addEventListener('input', (e) => {
+  document.getElementById('app-scale-value').textContent = `${e.target.value}%`;
+});
+document.getElementById('app-scale').addEventListener('change', async (e) => {
+  await window.settingsAPI.setAppScale(Number(e.target.value));
+});
+
+// ---------- Autostart toggle (Info pane) ----------
+async function refreshAutostart() {
+  const toggle = document.getElementById('autostart-toggle');
+  const status = document.getElementById('autostart-status');
+  const result = await window.settingsAPI.autostartStatus();
+
+  if (!result.available) {
+    toggle.checked = false;
+    toggle.disabled = true;
+    status.textContent = 'Not available — this system has no systemd user services.';
+    return;
+  }
+  toggle.disabled = false;
+  toggle.checked = !!result.enabled;
+  status.textContent = result.enabled
+    ? 'Enabled — CouchUI starts with your desktop session.'
+    : 'Launches automatically when the desktop session starts.';
+}
+
+document.getElementById('autostart-toggle').addEventListener('change', async (e) => {
+  const status = document.getElementById('autostart-status');
+  const wanted = e.target.checked;
+  status.textContent = wanted ? 'Enabling…' : 'Disabling…';
+
+  const result = await window.settingsAPI.setAutostart(wanted);
+  if (!result.ok) {
+    status.textContent = `Couldn't change it: ${result.error}`;
+    e.target.checked = !wanted; // reflect what actually happened
+    return;
+  }
+  // A missing display is the usual reason autostart silently fails, so say
+  // so at the point of enabling rather than leaving it to be discovered.
+  status.textContent = result.warning
+    || (wanted ? 'Enabled — CouchUI starts with your desktop session.'
+               : 'Disabled — start it yourself from the app menu.');
+});
+
 // ---------- Phone remote (KDE Connect) ----------
 async function refreshPhone() {
   const status = await window.settingsAPI.kdeconnectStatus();
@@ -939,9 +1227,57 @@ document.getElementById('shortcut-save-btn').addEventListener('click', async () 
 
 document.getElementById('shortcut-cancel-btn').addEventListener('click', resetShortcutForm);
 
+// ---------- Tiles (images only) ----------
+async function refreshTiles() {
+  const container = document.getElementById('tile-list');
+  const status = document.getElementById('tile-status');
+  const result = await window.settingsAPI.getTiles();
+  if (!result.ok) {
+    container.innerHTML = `<div class="empty-note">Couldn't read tiles: ${result.error}</div>`;
+    return;
+  }
+
+  container.innerHTML = '';
+  result.tiles.forEach((tile) => {
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    row.innerHTML = `
+      <div class="list-row-main">
+        <span class="list-row-name">${tile.parent ? `${tile.parent} › ` : ''}${tile.label}</span>
+        <span class="list-row-sub">${tile.image || 'Built-in icon'}</span>
+      </div>
+    `;
+
+    const choose = document.createElement('button');
+    choose.className = 'btn btn-small';
+    choose.textContent = tile.image ? 'Change image' : 'Choose image';
+    choose.addEventListener('click', async () => {
+      const res = await window.settingsAPI.chooseTileImage(tile.id);
+      if (res.error) status.textContent = res.error;
+      refreshTiles();
+    });
+    row.appendChild(choose);
+
+    if (tile.image) {
+      const clear = document.createElement('button');
+      clear.className = 'btn btn-small btn-secondary';
+      clear.textContent = 'Use built-in icon';
+      clear.addEventListener('click', async () => {
+        const res = await window.settingsAPI.clearTileImage(tile.id);
+        if (res.error) status.textContent = res.error;
+        refreshTiles();
+      });
+      row.appendChild(clear);
+    }
+    container.appendChild(row);
+  });
+}
+
 // ---------- Boot ----------
 (async function init() {
   const settings = await window.settingsAPI.getAppSettings();
   document.documentElement.setAttribute('data-theme', settings.theme);
+  applySettingsFont(settings.font);
   loadInfo();
+  refreshAutostart();
 })();

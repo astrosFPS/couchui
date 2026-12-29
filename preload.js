@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld('launcher', {
   launchTile: (tileId) => ipcRenderer.invoke('launch-tile', tileId),
   listWaydroidApps: () => ipcRenderer.invoke('list-waydroid-apps'),
   launchWaydroidApp: (packageName) => ipcRenderer.invoke('launch-waydroid-app', packageName),
+  appsList: () => ipcRenderer.invoke('apps-list'),
+  appsLaunch: (id) => ipcRenderer.invoke('apps-launch', id),
+  appsToggleFavourite: (id) => ipcRenderer.invoke('apps-toggle-favourite', id),
   listDirectory: (params) => ipcRenderer.invoke('list-directory', params),
   getCommonPaths: () => ipcRenderer.invoke('get-common-paths'),
   installApk: (apkPath) => ipcRenderer.invoke('install-apk', apkPath),
@@ -14,6 +17,10 @@ contextBridge.exposeInMainWorld('launcher', {
   onSettingsUpdated: (callback) => {
     ipcRenderer.on('settings-updated', (event, data) => callback(data));
   },
+  onRunUpdateCheck: (callback) => {
+    ipcRenderer.on('run-update-check', (event, params) => callback(params));
+  },
+  sendUpdateCheckResult: (channel, payload) => ipcRenderer.send(channel, payload),
   onConfigUpdated: (callback) => {
     ipcRenderer.on('config-updated', (event, config) => callback(config));
   },

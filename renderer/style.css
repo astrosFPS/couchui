@@ -80,7 +80,6 @@ body.has-custom-bg .weather-condition,
 body.has-custom-bg .weather-temp,
 body.has-custom-bg .weather-place,
 body.has-custom-bg .view-heading,
-body.has-custom-bg .hints,
 body.has-custom-bg .tile-row-title {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
@@ -94,8 +93,7 @@ body.bg-uncertain-topleft .clock-time,
 body.bg-uncertain-topleft .clock-date,
 body.bg-uncertain-topright .weather-condition,
 body.bg-uncertain-topright .weather-temp,
-body.bg-uncertain-topright .weather-place,
-body.bg-uncertain-bottom .hints {
+body.bg-uncertain-topright .weather-place {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.7);
 }
 
@@ -360,7 +358,7 @@ body.bg-uncertain-bottom .hints {
 .now-playing {
   position: fixed;
   left: 50%;
-  bottom: 110px;
+  bottom: 48px;
   z-index: 40;
   display: flex;
   align-items: center;
@@ -525,35 +523,6 @@ body.bg-uncertain-bottom .hints {
 
 .np-btn:hover {
   border-color: var(--focus);
-}
-
-/* ---- footer hints ---- */
-.hints {
-  flex-shrink: 0;
-  display: flex;
-  gap: 28px;
-  align-items: center;
-  color: var(--bg-text-bottom-dim, var(--bg-text-dim));
-  font-size: calc(15px * var(--user-font-scale, 1));
-  margin-top: 24px;
-}
-
-.key {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 2px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  color: var(--bg-text-bottom, var(--bg-text));
-  font-size: calc(13px * var(--user-font-scale, 1));
-}
-
-.pad-status {
-  margin-left: auto;
-}
-
-.pad-status.connected {
-  color: var(--safe);
 }
 
 /* ---- tile rows (Spotify home: horizontal scrolling sections) ---- */
@@ -752,4 +721,287 @@ body.bg-uncertain-bottom .hints {
   height: 100%;
   object-fit: contain;
   display: block;
+}
+
+/* ---- home layouts (Settings → Appearance → Home layout) ----
+   Grid is the default and needs no class. These two override only what
+   differs, so tile colours, icons, focus ring and the image/text split all
+   still apply. Both are single-axis, which is what makes them immune to the
+   wrapping problem the grid has at large font sizes. */
+
+/* List: one full-width row per tile, icon beside the text rather than above.
+   Scales cleanly with font size because nothing has to fit side by side. */
+.tiles.layout-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-content: normal;
+  overflow-y: auto;
+}
+
+.tiles.layout-list .tile {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 22px;
+  min-height: 0;
+  padding: 20px 26px;
+}
+
+.tiles.layout-list .tile-icon {
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
+.tiles.layout-list .tile-subtitle {
+  margin-top: 0;
+  margin-left: auto;
+  padding-left: 20px;
+}
+
+/* An image tile in list form shows its art as a thumbnail rather than a
+   full-width panel with text beneath. */
+.tiles.layout-list .tile.has-image {
+  padding: 0;
+}
+
+.tiles.layout-list .tile.has-image .tile-art {
+  width: 84px;
+  aspect-ratio: 1 / 1;
+}
+
+.tiles.layout-list .tile.has-image .tile-text {
+  min-height: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex: 1;
+}
+
+/* Carousel: one focused card with its neighbours peeking in. The side
+   padding is what lets the first and last tile reach the centre. */
+.tiles.layout-carousel {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  align-content: normal;
+  gap: 28px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  padding: 0 38%;
+}
+
+.tiles.layout-carousel .tile {
+  flex: 0 0 300px;
+  min-height: 300px;
+  transition: transform 160ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.tiles.layout-carousel .tile.focused {
+  transform: scale(1.12);
+}
+
+.tiles.layout-carousel .tile.has-image .tile-art {
+  aspect-ratio: 16 / 10;
+}
+
+/* ---- skins (Settings → Appearance → Skin) ----
+   A skin owns the chrome only: what the top bar is and whether there's a
+   category nav. Layout, theme, background and font stay independent, so no
+   two settings can contradict each other. */
+
+/* Streaming: a category header across the top, clock and weather demoted
+   to small text beside it so the nav is the dominant element. */
+.skin-nav {
+  /* Shown via the .visible class, never the `hidden` attribute: an
+     unconditional `display` here would override `hidden` and the nav would
+     never disappear. Exactly the trap documented in Troubleshooting §7.8 —
+     which this walked into when the streaming skin was added. */
+  display: none;
+  align-items: center;
+  gap: 34px;
+  margin-top: 28px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.skin-nav.visible {
+  display: flex;
+}
+
+.skin-nav-item {
+  font-size: calc(21px * var(--user-font-scale, 1));
+  font-weight: 500;
+  color: var(--bg-text-dim, var(--text-dim));
+  padding: 6px 4px;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.skin-nav-item.selected {
+  color: var(--bg-text, var(--text));
+}
+
+.skin-nav-item.focused {
+  color: var(--focus);
+  border-bottom-color: var(--focus);
+}
+
+/* In the streaming skin the clock/weather bar shrinks so the nav leads. */
+body.skin-streaming .clock-time,
+body.skin-streaming .weather-temp {
+  font-size: calc(26px * var(--user-font-scale, 1));
+}
+
+body.skin-streaming .weather-condition,
+body.skin-streaming .clock-date,
+body.skin-streaming .weather-place {
+  font-size: calc(14px * var(--user-font-scale, 1));
+}
+
+body.skin-streaming .topbar {
+  align-items: center;
+}
+
+/* ---- Spotify hero ----
+   Deliberately not focusable: it reflects what you've been listening to
+   rather than being another thing to navigate past before reaching the
+   rows. Artwork left, text right, matching the TV-app layout. */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin-bottom: 30px;
+  flex-shrink: 0;
+}
+
+.hero-art {
+  width: 220px;
+  height: 124px;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+  background-color: var(--surface-hover);
+  flex-shrink: 0;
+}
+
+.hero-text {
+  min-width: 0;
+}
+
+.hero-eyebrow {
+  font-size: calc(13px * var(--user-font-scale, 1));
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bg-text-dim, var(--text-dim));
+  margin-bottom: 6px;
+}
+
+.hero-title {
+  font-size: calc(38px * var(--user-font-scale, 1));
+  font-weight: 700;
+  color: var(--bg-text, var(--text));
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-subtitle {
+  margin-top: 6px;
+  font-size: calc(16px * var(--user-font-scale, 1));
+  color: var(--bg-text-dim, var(--text-dim));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Spotify hero actions ----
+   Play and Shuffle are the first focus row, so the hero is reachable and
+   never left scrolled out of view. */
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.hero-btn {
+  font: inherit;
+  font-size: calc(16px * var(--user-font-scale, 1));
+  font-weight: 600;
+  padding: 10px 24px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.hero-btn--primary {
+  background: #1DB954;
+  color: #0B0D10;
+}
+
+.hero-btn.focused {
+  transform: scale(1.06);
+  border-color: var(--focus);
+}
+
+/* ---- Spotify icon rail ----
+   Sticky inside the scrolling rows container, so it stays put while the
+   rows scroll beside it. */
+.rail-layout {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 28px;
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 0;
+  border-radius: 16px;
+  background: var(--surface);
+  align-items: center;
+}
+
+.rail-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: calc(20px * var(--user-font-scale, 1));
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.rail-btn.focused {
+  transform: scale(1.1);
+  border-color: var(--focus);
+  background: var(--surface-hover);
+}
+
+.rail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+
+/* Now-playing buttons reached with Down from the bottom row. */
+.np-btn.focused {
+  border-color: var(--focus);
+  border-width: 2px;
+  transform: scale(1.12);
 }

@@ -13,6 +13,343 @@ migration step.
 
 ---
 
+## 0.9.10
+
+* **Now-playing bar is controller-driven.** Down from the bottom row moves
+  into the bar; Left/Right across volume, shuffle, previous, play/pause
+  and next; A presses; Up or B leaves. Before, those buttons were
+  mouse-only, and shuffle couldn't be reached from the Spotify home at all
+  (X pins or queues there).
+* **LT/RT (L2/R2) change volume** in 5% steps, held to repeat, showing the
+  volume popup. Before, volume had no controller binding.
+
+## 0.9.9
+
+* Added **Settings → Tiles**: pick an image for any home-screen tile
+  (including tiles inside a submenu) from a file dialog, or go back to the
+  built-in icon. Images only; everything else about a tile is still set in
+  `config.json`. The launcher updates immediately.
+
+## 0.9.8
+
+* Fixed: adding, editing or removing a web shortcut didn't update the
+  launcher until you navigated away and back. The main window stored the
+  new config but never redrew, and its tiles (and the open submenu) kept
+  pointing at the old config. Changes to tiles now redraw the current
+  home or submenu view straight away; if the submenu you're inside was
+  removed, you're returned home. Weather-only config changes don't redraw.
+
+## 0.9.7
+
+* **Removed the controller legend** from the bottom of the screen, along
+  with the "No controller detected" status. It sat directly on the
+  background, so on some custom wallpapers it was unreadable. The
+  background sampler no longer measures a bottom region, and the
+  now-playing bar moved down to take the freed space.
+* README: new **Input devices** section covering keyboard, Xbox, PlayStation
+  (PS4) and 8BitDo controls, with a note on input-remapper for rebinding
+  Bluetooth remote keys.
+
+## 0.9.6
+
+* **Spotify home now matches the mockup.** 0.9.5 shipped only part of it.
+  Added the left **icon rail** (Home, Search, Library, Settings) in place
+  of the Back and Search tiles, added **Play** and **Shuffle** buttons to
+  the hero, and reordered the rows to Made for You, Heavy Rotation, Your
+  Playlists, then the history rows. The mockup's now-playing card is the
+  existing now-playing bar, which still appears whenever something plays.
+* Fixed: the hero disappeared after moving down and back up. It wasn't
+  focusable, and focus scrolling only ever scrolls as far as the focused
+  tile, so it stayed scrolled off the top. Reproduced with the real
+  renderer before fixing.
+* Spotify logins are now checked for every requested scope. A login
+  missing one (such as `user-top-read` from 0.9.5) asks you to log in
+  again, instead of the affected rows silently not appearing. Errors
+  from the top-artists and top-tracks calls are no longer swallowed.
+* Fixed: Apps library favourites and recents never persisted. `store.js`
+  discarded the saved `apps` section on every load.
+* Diagnostic: Settings occasionally opens in the bottom-right half of
+  the screen. Not fixed yet. Each open now writes
+  `settings-window-trace` lines to `error.log` so the cause can be
+  confirmed first. See Troubleshooting §7.11.
+
+## 0.9.5
+
+* Removed the Spotify mood rows. They called `/browse/categories`, which
+  Spotify removed in February 2026, and the failure was swallowed — the
+  rows had silently not appeared for some time.
+* Added a **hero** to the Spotify home: your most-played artist this month
+  as a large backdrop, falling back to top track then recently played.
+  Deliberately not focusable — it's a backdrop, not another tile to
+  navigate past.
+* Added **Heavy Rotation** and **Your Top Artists** rows from
+  `/me/top/tracks` and `/me/top/artists`, which are still supported.
+  Requires the new `user-top-read` scope, so an existing login must sign
+  in again before they populate.
+* Added a **Made for You** row. Discover Weekly, Release Radar and the
+  Daily Mixes can't be fetched directly any more, but are reachable once
+  followed, since they then appear in the user's own playlist list — they
+  are matched there by name and Spotify ownership. Own playlists named
+  "...Mix" are correctly excluded, and matched playlists are removed from
+  "Your Playlists" so nothing is listed twice.
+
+## 0.9.4
+
+* Added window modes in Settings → Display: **Kiosk** (fullscreen and
+  locked, the default), **Fullscreen**, **Borderless** (no frame, sized to
+  the screen, so overlays still show over it) and **Windowed**.
+* Switching applies in place except to or from Borderless, where `frame`
+  can only be set at creation, so the window is rebuilt. The other
+  transitions don't reload the view.
+* The Escape break-glass exit now only affects the current session — the
+  saved mode is untouched and returns on next launch, so it can't leave a
+  dedicated box stuck in a window after a reboot.
+
+## 0.9.3
+
+* Fixed the font size and family settings having no effect in the Settings
+  window. Settings is a separate document and was never given the
+  preference, so its text stayed fixed regardless. Its 34 font sizes now
+  scale, the shipped fonts are loaded there too, and both update live.
+* Added **← Back** at the top of the Settings sidebar. It's a nav item, so
+  the controller focus model picks it up with no special handling; Escape
+  and B still work.
+* Fixed Edit and Remove buttons cascading down the Web shortcuts list. The
+  text column had no `flex`, so the buttons trailed each row's text and sat
+  at a different position per row depending on the URL's length. The text
+  column now takes the slack and the buttons share a fixed width, so they
+  form a straight edge. Long URLs truncate rather than pushing them out.
+* Added an **Install PulseAudio utils** button to the Audio pane, shown
+  only when `pactl` is genuinely missing and gone once it's detected. It
+  uses `pkexec`, so the desktop's own authentication prompt handles
+  privileges — no password handling and no passwordless sudo rule. The
+  package name is hardcoded rather than passed over IPC.
+
+## 0.9.2
+
+* Added an **Apps** library (`"type": "apps-hub"`): everything installed on
+  the machine, discovered from XDG desktop entries, in Favourites / Recent
+  / Applications / Games rows. Apps installed later — App Centre, apt,
+  snap, Flatpak — appear automatically with no config change, since desktop
+  entries are what every packaging format writes.
+* **X** favourites the focused app; launches are recorded so Recent fills
+  itself. Both are stored as ids, so an uninstalled app drops out instead
+  of leaving a dead tile.
+* Entries marked `NoDisplay`, `Hidden` or `Terminal=true` are skipped, and
+  `Exec` field codes are stripped so they aren't passed as literal
+  arguments. Icons resolve from the icon themes, largest size first.
+* Empty Favourites and Recent rows are omitted rather than rendered empty.
+
+## 0.9.1
+
+* Settings is now fully drivable with a controller. D-Pad moves, A selects
+  or toggles, B backs out a layer then closes the window. The sidebar and
+  the active pane are separate zones, with Left/Right moving between them —
+  except on a slider or dropdown, where those directions adjust the value.
+* Added an on-screen keyboard for text fields. Pressing A on a Wi-Fi
+  password, city search or shortcut name opens a QWERTY keyboard: A types,
+  Y backspaces, Start accepts, B cancels. Those panes previously couldn't
+  be completed without a physical keyboard.
+* The focus model reads the DOM rather than being wired into each pane, so
+  panes added later are navigable without touching `controller.js`.
+
+## 0.9.0
+
+* Settings is now a full-screen page rather than a small floating window,
+  with a wider sidebar and larger type. A 640px window is fine at a desk
+  but unusable from a couch. **Escape** closes it, since fullscreen leaves
+  no title bar.
+* Added an **Audio** pane: outputs and inputs with volume, mute and setting
+  the default device. Backed by `pactl`, which covers PipeWire and
+  PulseAudio alike. Monitor sources are filtered out, and devices that
+  report no volume get no slider rather than a dead one.
+* Added a **Display** pane: connected screens with resolution and refresh
+  rate offered as single combined options, so an unsupported pair can't be
+  chosen. Backed by `xrandr` (X11 and XWayland). A native Wayland session
+  is detected and reported honestly instead of half-working.
+* Added **app scaling** — Electron's own zoom on the launcher window. Works
+  on X11 and Wayland, needs no external tool, and leaves the rest of the
+  desktop alone.
+
+## 0.8.13
+
+* Fixed the streaming skin's category header staying on screen after
+  switching back to Classic. `.skin-nav` combined an unconditional
+  `display: flex` with the `hidden` attribute, which overrides it — the
+  same trap documented in Troubleshooting §7.8, walked into when the skin
+  system was added. Now uses an explicit `.visible` class, as the power
+  menu does.
+* Fixed the weather error flood when toggling skins. The weather was
+  refetched on *every* settings broadcast, so changing anything — skin,
+  layout, theme — fired a request. Toggling repeatedly hammered Open-Meteo
+  until it rate-limited and returned a payload with no `current`, which
+  then threw `Cannot read properties of undefined`. It now refetches only
+  when a weather setting actually changed.
+* Added a minimum interval between weather requests, so no caller can turn
+  a burst of UI events into a burst of API calls. Deliberate changes
+  (units, location) bypass the interval so they still show immediately,
+  but can't overlap a request already in flight.
+* Changed an unexpected weather response to report the API's own reason
+  (usually rate limiting) instead of a TypeError that said nothing about
+  the real cause.
+
+## 0.8.12
+
+* Added skins, switchable in Settings → Appearance: **Classic** (the clock
+  and weather bar) and **Streaming** (a category header across the top,
+  with the clock and weather demoted so the nav leads).
+* A skin owns the chrome only. Layout owns the tiles; theme, background and
+  font stay independent — so each setting governs one thing and no two can
+  contradict each other.
+* The streaming header's categories come from existing top-level submenus
+  rather than a new config concept. Tiles outside a submenu are gathered
+  under "All", so switching skin can't make anything unreachable, and a
+  flat config with no submenus still works.
+* The header is row 0 of the same focus grid, so Up reaches it and
+  Left/Right walks the categories — one navigation model, not a separate
+  mode for the header. Focus starts on the content.
+
+## 0.8.11
+
+* Added home layouts, switchable in Settings → Appearance: **Grid** (the
+  existing uniform tiles), **List** (one full-width row per tile, icon
+  beside the text) and **Carousel** (one focused card scaled up, neighbours
+  either side, scrolled to centre).
+* List is the answer to the wrapping problem at large font sizes — it's
+  single-axis, so nothing has to fit side by side and it can't wrap.
+* Only the home grid follows the setting. Sub-views like the Waydroid app
+  list and APK browser stay a plain grid, where a carousel would be slow to
+  traverse and a list adds nothing.
+* Settings are now read before the first render, so changing layout doesn't
+  draw a grid and immediately redraw it.
+* Bento is intentionally not included yet: a mosaic is defined by its slots
+  and needs a rule for a changing tile count, which is worth agreeing
+  before building.
+
+## 0.8.10
+
+* Added Home from anywhere: **Select** on the controller, or the **Home**
+  key, returns to the home grid from any depth — nested submenus, the APK
+  browser, Spotify search. Open overlays are dismissed first, so it works
+  even with the volume popup or on-screen keyboard up. B still walks back
+  one level at a time.
+* The controller binding is handled before the overlay branches in the
+  input loop, which return early, so it can't be swallowed by whatever has
+  focus. `h` works too, but only when no overlay is open — it's a character
+  the on-screen keyboard needs.
+
+## 0.8.9
+
+* Fixed Shutdown and Restart failing with "Unknown command verb
+  'poweroff'". CouchUI called `loginctl poweroff`/`reboot`, but those verbs
+  were only added in systemd v250 and aren't present in every build. Now
+  uses `systemctl poweroff`/`reboot`, supported for as long as systemd has
+  existed.
+* Changed polkit refusals to say what they mean — "the system refused the
+  request, you need a polkit rule or passwordless sudo" — instead of
+  surfacing the raw message.
+
+## 0.8.8
+
+* Added `commands` to tiles: a list of ways the same app might be packaged
+  (snap, apt, Flatpak), with the launcher using whichever is actually
+  installed. The Brave, Kodi and Moonlight tiles now ship with candidates
+  for each, so a config written for one machine works on another.
+* This is resolution by detection, not try-then-fall-back. Availability is
+  checked with `which`, `flatpak info` or `snap list` and cached per
+  session. Falling back on error would hide a wrong config and would treat
+  a genuine first-launch crash as "not installed"; detection is
+  deterministic, and with more than one candidate the chosen command is
+  written to `error.log`.
+* Changed the failure message to name every candidate that was tried,
+  instead of reporting a single missing command.
+* Fixes Moonlight not launching where the tile assumed the Flatpak but the
+  snap was installed.
+
+## 0.8.7
+
+* Fixed `install.sh` not applying the sandbox permissions. `npm install`
+  doesn't reliably fetch Electron's binary — the postinstall can be skipped
+  by a cache, a proxy, or `ELECTRON_SKIP_BINARY_DOWNLOAD` — and the
+  download is then deferred to the first `npm start`. `chrome-sandbox`
+  therefore didn't exist when the chmod ran, so it was skipped, and the app
+  failed on first launch with the SUID sandbox error. The installer now
+  runs Electron's own `install.js` when the binary is missing, clearing
+  `ELECTRON_SKIP_BINARY_DOWNLOAD` first since that flag is what causes the
+  problem.
+* Changed the chmod step to report success or failure explicitly, showing
+  the resulting mode and owner, and to print the exact commands to run by
+  hand if `sudo` fails.
+
+## 0.8.6
+
+* Fixed tiles being unreachable with left/right once the grid wraps. At the
+  largest font size the Android Apps tile wrapped onto its own row, and
+  horizontal movement stopped at each row's end, so up/down was the only
+  way in or out of it. Left/right now walk every tile in sequence across
+  row boundaries, so the whole grid is reachable horizontally at any font
+  size or window width. Movement still stops at the two ends rather than
+  cycling. Verified against single-row, wrapped, narrow single-column and
+  the Spotify row layouts.
+
+## 0.8.5
+
+* Fixed new settings never reaching an existing install. `update.sh`
+  preserves your `config.json` so your Spotify client ID and tiles survive
+  an upgrade — but that also meant keys added by newer versions never
+  arrived, and the feature reported itself as unconfigured rather than
+  out of date. `updates.repo` hit this in 0.8.3. Missing top-level keys
+  are now filled in from `config.example.json` at startup; existing values
+  are never overwritten, `tiles` is skipped entirely, and what was added
+  is recorded in `error.log`.
+* Added the release source to Settings → Updates as a read-only
+  **Release source** row, so it's visible without being editable — it's a
+  property of the build rather than a per-machine preference, and stays in
+  `config.json`.
+* Changed the example's placeholder repo to count as unset. A merged
+  config receives it verbatim, and checking against it would have failed
+  as a confusing 404 rather than saying what was actually wrong.
+
+## 0.8.4
+
+* Merged the Weather widget pane into Location, now **Location & weather**.
+  They were always coupled — picking a city sets both the forecast and the
+  time zone — so splitting them across two tabs meant visiting both to
+  finish one job.
+* Added a **Start CouchUI at login** toggle to Settings → Info, which
+  writes and enables the systemd user unit directly.
+* Changed unit generation to live in the app rather than `install.sh`. The
+  app knows the exact Electron binary in use and the display environment
+  it's running under; the script had to guess both. `install.sh
+  --autostart` now points at the toggle instead of writing a second unit
+  that could disagree with it.
+* Enabling autostart with no display present reports it immediately rather
+  than leaving a service that fails silently at the next reboot.
+
+## 0.8.3
+
+* Update checking now works: Settings → Updates compares the latest GitHub
+  release against the running version and links the release notes. The
+  repository is set with `"updates": { "repo": "owner/name" }` in
+  `config.json`. The automatic 24h check remains off by default.
+* The check's network request runs in the main window's renderer rather
+  than the main process. Main-process `fetch` uses Node's network stack and
+  can fail with a bare "fetch failed" where the renderer succeeds — the
+  same cause as the city-search bug in 0.3.3. `main.js` asks the renderer
+  and waits, with a 20-second timeout.
+* `updater.js` is now pure comparison logic with no network calls. Version
+  comparison is numeric and component-wise, so 1.10.0 correctly beats
+  1.9.0; drafts and pre-releases are ignored, and a release without a
+  `.zip` asset falls back to its release page.
+* Autostart units now carry `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`
+  captured from the installing session. Without them a user service starts
+  and dies immediately with "Missing X server", which is the usual reason
+  kiosk autostart fails. Installing over SSH warns instead of writing
+  empty values.
+* Autostart restarts are now bounded (5 attempts per 120s) so a persistent
+  failure stops rather than looping forever, and the unit is `PartOf` the
+  graphical session so it stops cleanly on logout.
+
 ## 0.8.2
 
 * Added rotation to `error.log`: at 1 MB it rolls to `error.log.1`, keeping

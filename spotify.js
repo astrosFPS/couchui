@@ -10,6 +10,7 @@ const SCOPES = [
   'user-modify-playback-state',
   'user-read-currently-playing',
   'user-read-recently-played',
+  'user-top-read',
 ].join(' ');
 
 function tokenPath() {
@@ -116,6 +117,7 @@ async function exchangeCode(clientId, redirectUri, code, verifier) {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_at: Date.now() + data.expires_in * 1000,
+    scope: data.scope,
   };
   saveTokens(tokens);
   return tokens;
@@ -142,6 +144,7 @@ async function refreshTokens(clientId) {
     access_token: data.access_token,
     refresh_token: data.refresh_token || stored.refresh_token,
     expires_at: Date.now() + data.expires_in * 1000,
+    scope: data.scope || stored.scope,
   };
   saveTokens(tokens);
   return tokens;
@@ -156,8 +159,15 @@ async function getValidAccessToken(clientId) {
   return tokens.access_token;
 }
 
+// Logged in means holding a token with every scope in SCOPES. A login
+// from before a scope was added is missing it, and the endpoints behind
+// that scope would fail — so it counts as logged out, and the Spotify
+// screen asks for a fresh login instead of quietly showing less.
 function isAuthed() {
-  return !!loadTokens();
+  const tokens = loadTokens();
+  if (!tokens) return false;
+  const granted = new Set((tokens.scope || '').split(' '));
+  return SCOPES.split(' ').every((scope) => granted.has(scope));
 }
 
 // ---------- Web API helpers ----------
@@ -191,6 +201,7 @@ async function getPlaylists(clientId) {
     uri: p.uri,
     image: p.images?.[0]?.url || null,
     trackCount: p.tracks?.total ?? 0,
+    ownerId: p.owner?.id || null,
   }));
 }
 
@@ -244,27 +255,48 @@ async function getRecentTracks(clientId) {
   return items;
 }
 
-// A handful of "Mood"-style rows, built from Spotify's own browse
-// categories (Chill, Workout, Focus, etc. — whatever the market returns)
-// each populated with a few of that category's playlists.
-async function getMoodRows(clientId) {
-  const data = await apiFetch('/browse/categories?limit=4', clientId).catch(() => null);
-  const categories = data?.categories?.items || [];
+// Spotify's own "Made for You" playlists can't be fetched directly: the
+// algorithmic/editorial endpoints were withdrawn in November 2024, and the
+// browse categories that replaced them were removed in February 2026. They
+// *are* reachable once the user follows them, because they then appear in
+// their own playlist list — so match them there by name and owner.
+const MADE_FOR_YOU_PATTERNS = [
+  /^discover weekly$/i,
+  /^release radar$/i,
+  /^daily mix/i,
+  /^daylist/i,
+  /^on repeat$/i,
+  /^repeat rewind$/i,
+  /^time capsule$/i,
+  /mix$/i,
+];
 
-  const rows = await Promise.all(
-    categories.map(async (cat) => {
-      const plData = await apiFetch(`/browse/categories/${cat.id}/playlists?limit=8`, clientId).catch(() => null);
-      const items = (plData?.playlists?.items || []).filter(Boolean).map((p) => ({
-        id: p.id,
-        name: p.name,
-        image: p.images?.[0]?.url || null,
-        uri: p.uri,
-      }));
-      return { title: cat.name, items };
-    })
+function pickMadeForYou(playlists) {
+  return playlists.filter((p) =>
+    p.ownerId === 'spotify' && MADE_FOR_YOU_PATTERNS.some((re) => re.test(p.name))
   );
+}
 
-  return rows.filter((row) => row.items.length > 0);
+async function getTopArtists(clientId) {
+  const data = await apiFetch('/me/top/artists?limit=10&time_range=short_term', clientId);
+  return (data.items || []).filter(Boolean).map((a) => ({
+    id: a.id,
+    name: a.name,
+    subtitle: (a.genres || []).slice(0, 2).join(', '),
+    image: a.images?.[0]?.url || null,
+    uri: a.uri,
+  }));
+}
+
+async function getTopTracks(clientId) {
+  const data = await apiFetch('/me/top/tracks?limit=12&time_range=short_term', clientId);
+  return (data.items || []).filter(Boolean).map((t) => ({
+    id: t.id,
+    name: t.name,
+    subtitle: (t.artists || []).map((a) => a.name).join(', '),
+    image: t.album?.images?.[0]?.url || null,
+    uri: t.uri,
+  }));
 }
 
 // Every Spotify Connect device the account can currently see. The Web API
@@ -531,7 +563,9 @@ module.exports = {
   getPlaylists,
   getRecentlyPlayed,
   getRecentTracks,
-  getMoodRows,
+  getTopArtists,
+  getTopTracks,
+  pickMadeForYou,
   listDevices,
   playContext,
   playAny,

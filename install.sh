@@ -54,7 +54,35 @@ echo "Project directory: $APP_DIR"
 # ---------------------------------------------------------------------------
 # Node dependencies + Electron's sandbox helper
 # ---------------------------------------------------------------------------
+ensure_electron_binary() {
+  # npm install doesn't always fetch Electron's binary — the postinstall
+  # step can be skipped by a cache, a proxy, or ELECTRON_SKIP_BINARY_DOWNLOAD,
+  # and the download is then deferred until the first `npm start`. That left
+  # nothing for the sandbox fix to chmod, so it skipped and the app failed
+  # on first run. Force the download here so the binary definitely exists
+  # before we try to set permissions on it.
+  if find "$APP_DIR/node_modules" -type f -name chrome-sandbox -print -quit 2>/dev/null | grep -q .; then
+    return 0
+  fi
+  note "Electron binary not present yet — fetching it (this can take a minute)."
+  # install.js is Electron's own postinstall script, and the thing that
+  # actually downloads the binary. Calling it directly is more reliable
+  # than going via npx, which only runs the launcher and fails outright
+  # when the binary is what's missing.
+  if [[ -f "$APP_DIR/node_modules/electron/install.js" ]]; then
+    # ELECTRON_SKIP_BINARY_DOWNLOAD in the environment is what causes the
+    # binary to be absent in the first place; clear it here or install.js
+    # does nothing and the chmod has nothing to act on.
+    (cd "$APP_DIR/node_modules/electron" && env -u ELECTRON_SKIP_BINARY_DOWNLOAD node install.js) \
+      || warn "Electron download failed."
+  else
+    warn "node_modules/electron isn't present — did npm install succeed?"
+  fi
+}
+
 fix_sandbox() {
+  ensure_electron_binary
+
   # Located by search rather than a fixed path: Electron's layout has moved
   # between versions, and this way the fix follows wherever the project is
   # installed instead of assuming one.
@@ -62,9 +90,10 @@ fix_sandbox() {
   sandbox="$(find "$APP_DIR/node_modules" -type f -name chrome-sandbox -print -quit 2>/dev/null || true)"
 
   if [[ -z "$sandbox" ]]; then
-    warn "chrome-sandbox not found — Electron may not have finished downloading."
-    warn "Run 'npx electron --version' to force it, then re-run this script."
-    SUMMARY+=("sandbox permissions: SKIPPED (binary missing)")
+    warn "chrome-sandbox still not found after trying to fetch Electron."
+    warn "Run this, then re-run './install.sh':"
+    warn "  cd $APP_DIR && npx electron --version"
+    SUMMARY+=("sandbox permissions: FAILED (binary missing)")
     return
   fi
 
@@ -80,9 +109,15 @@ fix_sandbox() {
   fi
 
   note "Setting setuid root on $sandbox (needs sudo)"
-  sudo chown root:root "$sandbox"
-  sudo chmod 4755 "$sandbox"
-  SUMMARY+=("sandbox permissions: fixed")
+  if sudo chown root:root "$sandbox" && sudo chmod 4755 "$sandbox"; then
+    note "Done: $(stat -c '%a %U' "$sandbox")"
+    SUMMARY+=("sandbox permissions: fixed")
+  else
+    warn "chmod failed — run these yourself:"
+    warn "  sudo chown root:root $sandbox"
+    warn "  sudo chmod 4755 $sandbox"
+    SUMMARY+=("sandbox permissions: FAILED (sudo)")
+  fi
 }
 
 install_deps() {
@@ -197,38 +232,15 @@ setup_firewall() {
 # ---------------------------------------------------------------------------
 setup_autostart() {
   step "Autostart at graphical login"
-  local electron_bin="$APP_DIR/node_modules/electron/cli.js"
-  local node_bin; node_bin="$(command -v node || true)"
-
-  if [[ -z "$node_bin" ]]; then
-    warn "node not found — skipping autostart."
-    SUMMARY+=("autostart: SKIPPED (no node)")
-    return
-  fi
-
-  mkdir -p "$(dirname "$SERVICE_FILE")"
-  # Paths are written out absolute so the unit doesn't depend on PATH or
-  # the working directory of the session that starts it.
-  cat > "$SERVICE_FILE" <<EOF
-[Unit]
-Description=CouchUI (TV-style kiosk launcher)
-After=graphical-session.target
-
-[Service]
-Type=simple
-WorkingDirectory=$APP_DIR
-ExecStart=$node_bin $electron_bin $APP_DIR
-Restart=on-failure
-RestartSec=3
-
-[Install]
-WantedBy=graphical-session.target
-EOF
-
-  systemctl --user daemon-reload
-  systemctl --user enable "$SERVICE_NAME"
-  note "Service written to $SERVICE_FILE"
-  SUMMARY+=("autostart: enabled")
+  # Deliberately not written here. The app itself generates the unit from
+  # Settings -> Info -> "Start CouchUI at login", where it knows the exact
+  # Electron binary in use and the display environment it's running under —
+  # both of which this script would have to guess. Two generators would
+  # also mean two units that could disagree.
+  note "Enable this from the app: Settings -> Info -> Start CouchUI at login."
+  note "The app writes the systemd unit itself, using the display it's"
+  note "actually running under — which is what makes it start reliably."
+  SUMMARY+=("autostart: enable it in Settings -> Info")
 }
 
 # ---------------------------------------------------------------------------

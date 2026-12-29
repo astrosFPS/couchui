@@ -28,7 +28,7 @@
   /* --bg-auto-text-color/-dim come ONLY from the solid-background
      auto-contrast calculation (applyFont() in renderer.js) — feeds
      --bg-text/--bg-text-dim, used only by text sitting directly on the
-     raw page background (clock, weather, footer hints, etc.), which is
+     raw page background (clock, weather, row titles, etc.), which is
      the only text actually affected by a custom background color. */
   --bg-text: var(--bg-auto-text-color, var(--text));
   --bg-text-dim: var(--bg-auto-text-dim-color, var(--text-dim));

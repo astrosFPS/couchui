@@ -102,18 +102,91 @@ desktop entirely (no window manager visible at all), pair this with a
 minimal, auto-login-enabled session — ask me and I can walk through setting
 up LightDM autologin + a bare Openbox session that runs only this app.
 
-## 5. Controller support (8BitDo)
+## 5. Input devices
 
-Most 8BitDo pads have an **X-input mode switch** (usually hold Start + X/B on
-power-on, check your model's manual). In X-input mode, Linux/Chromium sees it
-as a standard gamepad, and the browser's Gamepad API maps it predictably:
+CouchUI is driven by a keyboard or a gamepad, and anything that behaves
+like one works. Gamepads are read through the browser Gamepad API, which
+reports them with the **standard mapping**, so Xbox, PlayStation and
+8BitDo pads all use the same button numbers and need no drivers or
+configuration. Only the first connected pad is used. Press any button once
+after connecting it, since browsers don't report a pad until it's touched.
 
-- D-pad **or** left stick → move between tiles
-- **A** button (index 0) → launch the focused tile
+### Keyboard
 
-No extra drivers needed — `xboxdrv` or `antimicrox` are only necessary if you
-want to remap buttons to keyboard/mouse events system-wide, which this app
-doesn't require.
+| Action | Key |
+|---|---|
+| Move focus | Arrow keys |
+| Select | Enter |
+| Back | Backspace |
+| Home, from anywhere | Home |
+| Play / Pause (Spotify) | Space |
+| Previous / next track | `[` / `]` |
+| Pin a playlist, queue a track, or toggle shuffle (depends on what's focused) | `X` |
+| Volume popup (then Left/Right to adjust, Esc or Enter to close) | `V` |
+| Now-playing bar buttons (while music is playing) | Down from the bottom row, Left/Right, Enter; Up or Backspace to leave |
+| Power menu | `P` |
+| Settings | `S` |
+| Close Settings, or break out of kiosk while testing | Esc |
+
+### Xbox controllers (Xbox 360, One, Series)
+
+| Action | Button |
+|---|---|
+| Move focus | D-pad or left stick |
+| Select | **A** |
+| Back | **B** |
+| Pin / queue / shuffle | **X** |
+| Play / Pause | **Y** |
+| Previous / next track | **LB** / **RB** |
+| Volume down / up (hold to repeat) | **LT** / **RT** |
+| Now-playing bar buttons | Down from the bottom row, then Left/Right and **A**; Up or **B** to leave |
+| Home, from anywhere | **View** (the small left button) |
+| Power menu | **Menu** (the small right button) |
+
+Plugged in over USB, these work out of the box on Ubuntu. Over Bluetooth,
+the Xbox One and Series controllers need a recent kernel and current
+controller firmware; if the pad connects but buttons are missing or
+doubled, the community `xpadneo` driver is the usual fix.
+
+### PlayStation controllers (PS4 / DualShock 4)
+
+| Action | Button |
+|---|---|
+| Move focus | D-pad or left stick |
+| Select | **Cross** (✕) |
+| Back | **Circle** (○) |
+| Pin / queue / shuffle | **Square** (□) |
+| Play / Pause | **Triangle** (△) |
+| Previous / next track | **L1** / **R1** |
+| Volume down / up (hold to repeat) | **L2** / **R2** |
+| Now-playing bar buttons | Down from the bottom row, then Left/Right and **Cross**; Up or **Circle** to leave |
+| Home, from anywhere | **Share** |
+| Power menu | **Options** |
+
+The PS button, touchpad and right stick aren't used. A
+DualShock 4 works over USB or Bluetooth; pair it by holding **Share +
+PS** until the light bar flashes, then pair it once with `bluetoothctl`
+(Settings → Connections can reconnect it afterwards). If Steam is running it can claim the
+controller for itself; quit Steam, or turn off its PlayStation
+configuration support, if the launcher doesn't see the pad.
+
+### 8BitDo
+
+Most 8BitDo pads have an **X-input mode switch** (usually hold Start + X/B
+on power-on; check your model's manual). In X-input mode they appear as a
+standard Xbox-style pad, so use the Xbox table above, with **Select** as
+Home and **Start** as the power menu.
+
+### Remote controls and rebinding keys
+
+You may find third-party tools such as
+[input-remapper](https://github.com/sezanzeb/input-remapper) useful for
+rebinding keys, especially for Bluetooth remotes. Many remotes send keys
+the launcher doesn't recognise, or the wrong ones. Remap each button to
+the keyboard key for the action you want from the keyboard table above
+(for example a remote's OK button to Enter, and its Back button to
+Backspace). `xboxdrv` and `antimicrox` do a similar job for gamepads, but
+aren't needed for the pads listed here.
 
 ## 6. APK support via Waydroid (the Linux Bluestacks equivalent)
 
@@ -214,6 +287,8 @@ Top-right, next to the clock, there's a settings cog (⚙) and a power button
   that requires a PIN confirmation isn't handled here (bluetoothctl needs an
   interactive agent for that); pair the device once via a terminal or
   `bluetoothctl`'s own prompt, and this UI can reconnect to it after that.
+- **Tiles** — choose an image for any home-screen tile, or revert to its
+  built-in icon.
 - **Storage** — every real mounted volume (`df -h`, with tmpfs/overlay/squash
   noise filtered out) and how full each one is.
 - **Appearance** — switch the main launcher between **Dark** and **Light**

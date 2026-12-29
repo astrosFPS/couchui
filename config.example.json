@@ -15,10 +15,32 @@
       "id": "brave",
       "label": "Brave",
       "subtitle": "Browser",
-      "command": "brave",
-      "args": [],
       "color": "#E8622C",
-      "icon": "browser"
+      "icon": "browser",
+      "commands": [
+        {
+          "command": "brave-browser",
+          "args": []
+        },
+        {
+          "command": "brave",
+          "args": []
+        },
+        {
+          "command": "flatpak",
+          "args": [
+            "run",
+            "com.brave.Browser"
+          ]
+        },
+        {
+          "command": "snap",
+          "args": [
+            "run",
+            "brave"
+          ]
+        }
+      ]
     },
     {
       "id": "web-menu",
@@ -66,25 +88,59 @@
       "id": "kodi",
       "label": "Movies",
       "subtitle": "Kodi",
-      "command": "flatpak",
-      "args": [
-        "run",
-        "tv.kodi.Kodi"
-      ],
       "color": "#17B2E7",
-      "icon": "movie"
+      "icon": "movie",
+      "commands": [
+        {
+          "command": "flatpak",
+          "args": [
+            "run",
+            "tv.kodi.Kodi"
+          ]
+        },
+        {
+          "command": "kodi",
+          "args": []
+        },
+        {
+          "command": "kodi-omega",
+          "args": []
+        },
+        {
+          "command": "snap",
+          "args": [
+            "run",
+            "kodi-omega"
+          ]
+        }
+      ]
     },
     {
       "id": "moonlight",
       "label": "Games",
       "subtitle": "Moonlight stream",
-      "command": "flatpak",
-      "args": [
-        "run",
-        "com.moonlight_stream.Moonlight"
-      ],
       "color": "#6C5CE7",
-      "icon": "controller"
+      "icon": "controller",
+      "commands": [
+        {
+          "command": "moonlight",
+          "args": []
+        },
+        {
+          "command": "flatpak",
+          "args": [
+            "run",
+            "com.moonlight_stream.Moonlight"
+          ]
+        },
+        {
+          "command": "snap",
+          "args": [
+            "run",
+            "moonlight"
+          ]
+        }
+      ]
     },
     {
       "id": "waydroid-hub",
@@ -93,6 +149,14 @@
       "type": "waydroid-hub",
       "color": "#2D9CDB",
       "prelaunch": "waydroid session start"
+    },
+    {
+      "id": "apps-hub",
+      "label": "Apps",
+      "subtitle": "Everything installed",
+      "type": "apps-hub",
+      "color": "#2D9CDB",
+      "icon": "folder"
     }
   ],
   "web": {
@@ -100,5 +164,8 @@
     "args": [
       "--start-fullscreen"
     ]
+  },
+  "updates": {
+    "repo": "YOUR_GITHUB_USER/couchui"
   }
 }

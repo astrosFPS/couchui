@@ -56,7 +56,30 @@ let weatherSettings = {
   showFeelsLike: false, showHumidity: false, showWind: false,
 };
 
-async function loadWeather(config) {
+// Open-Meteo is free and unauthenticated, so it rate-limits by IP. A
+// minimum gap between requests means no caller — now or later — can turn a
+// burst of UI events into a burst of API calls.
+const WEATHER_MIN_INTERVAL_MS = 10000;
+let lastWeatherFetch = 0;
+let weatherInFlight = false;
+
+// force: a deliberate change (units, location) should show immediately
+// rather than waiting out the interval. It still can't overlap a request
+// already in flight, so it can't be used to stampede either.
+async function loadWeather(config, { force = false } = {}) {
+  const now = Date.now();
+  if (weatherInFlight) return;
+  if (!force && now - lastWeatherFetch < WEATHER_MIN_INTERVAL_MS) return;
+  weatherInFlight = true;
+  lastWeatherFetch = now;
+  try {
+    await loadWeatherNow(config);
+  } finally {
+    weatherInFlight = false;
+  }
+}
+
+async function loadWeatherNow(config) {
   const { latitude, longitude, locationName } = config.weather || {};
   const weatherEl = document.querySelector('.weather');
   if (latitude == null || longitude == null) return;
@@ -72,7 +95,15 @@ async function loadWeather(config) {
       + `&current=${fields.join(',')}&temperature_unit=${weatherSettings.units}`;
     const res = await fetch(url);
     const data = await res.json();
+
+    // Open-Meteo answers errors with a JSON body that has no `current`,
+    // most often when rate-limited. Reading through it produced a
+    // TypeError that said nothing useful about the real cause.
     const cur = data.current;
+    if (!cur || cur.temperature_2m == null) {
+      const reason = data.reason || `unexpected response (HTTP ${res.status})`;
+      throw new Error(`Weather unavailable: ${reason}`);
+    }
     const temp = Math.round(cur.temperature_2m);
     const condition = describeWeatherCode(cur.weather_code);
 
@@ -116,7 +147,22 @@ let tileEls = [];
 let grid = [];                // rows of indices into tileEls, for 2D nav
 let focusRow = 0;
 let focusCol = 0;
+// The Spotify home's left icon rail: a vertical column of indices into
+// tileEls, navigated as its own zone. Empty everywhere else.
+let railCol = [];
+let railPos = 0;
+let inRail = false;
+// The now-playing bar's buttons, reachable with Down from the bottom row.
+// A separate zone like the rail: the bar is global, outside any view.
+const npButtons = ['np-volume', 'np-shuffle', 'np-prev', 'np-toggle', 'np-next']
+  .map((id) => document.getElementById(id));
+const NP_DEFAULT_FOCUS = 3; // play/pause
+let inNowPlaying = false;
+let npFocus = NP_DEFAULT_FOCUS;
 
+let skin = 'classic';        // 'classic' | 'streaming' — chrome only
+let homeLayout = 'grid';     // 'grid' | 'list' | 'carousel'
+let skinCategory = 0;        // which header category is selected
 let volumeOpen = false;      // volume popup owns input while true
 let powerMenuOpen = false;
 let powerFocusIndex = 0;
@@ -136,6 +182,7 @@ function dispatchTile(tile, el) {
   if (tile.type === 'waydroid-hub') openWaydroidHub(tile);
   else if (tile.type === 'spotify-hub') openSpotifyHome();
   else if (tile.type === 'submenu') openSubmenu(tile);
+  else if (tile.type === 'apps-hub') openAppsHub();
   else launchTile(tile.id, el);
 }
 
@@ -194,11 +241,79 @@ function renderSubmenu() {
 }
 
 // ---------- Home view ----------
+const skinNav = document.getElementById('skin-nav');
+
+// The streaming skin's header is built from your existing top-level
+// submenus — a submenu is already "a named group of tiles", which is
+// exactly what a category is. Tiles that aren't in a submenu go under an
+// "All" category first, so nothing becomes unreachable just by switching
+// skin. No new config, and no separate notion of a category to keep in
+// step with the tiles.
+function skinCategories() {
+  const submenus = appConfig.tiles.filter((t) => t.type === 'submenu');
+  const loose = appConfig.tiles.filter((t) => t.type !== 'submenu');
+
+  if (!submenus.length) return [{ label: 'All', tiles: appConfig.tiles }];
+
+  const categories = submenus.map((t) => ({ label: t.label, tiles: t.tiles || [] }));
+  if (loose.length) categories.unshift({ label: 'All', tiles: loose });
+  return categories;
+}
+
 function renderHome() {
   view = 'home';
   submenuStack = [];
   viewHeading.hidden = true;
-  renderTileGrid(appConfig.tiles.map(tileToItem));
+
+  document.body.classList.toggle('skin-streaming', skin === 'streaming');
+
+  if (skin !== 'streaming') {
+    skinNav.classList.remove('visible');
+    renderTileGrid(appConfig.tiles.map(tileToItem));
+    return;
+  }
+
+  const categories = skinCategories();
+  skinCategory = Math.min(skinCategory, categories.length - 1);
+
+  skinNav.classList.add('visible');
+  skinNav.innerHTML = '';
+  const navEls = categories.map((cat, i) => {
+    const el = document.createElement('div');
+    el.className = 'skin-nav-item' + (i === skinCategory ? ' selected' : '');
+    el.textContent = cat.label;
+    el.addEventListener('click', () => { skinCategory = i; renderHome(); });
+    skinNav.appendChild(el);
+    return el;
+  });
+
+  renderTileGrid((categories[skinCategory].tiles || []).map(tileToItem));
+
+  // The nav becomes row 0 of the same focus grid, so Up from the tiles
+  // lands on it and Left/Right walks the categories — one navigation model
+  // rather than a separate mode for the header.
+  //
+  // The nav entries are appended only after buildGrid() has measured the
+  // tiles: it groups tileEls in array order, so adding them earlier would
+  // put the header at the bottom of the grid instead of the top.
+  requestAnimationFrame(() => {
+    buildGrid();
+
+    const navStart = tileEls.length;
+    navEls.forEach((el, i) => {
+      tileEls.push({
+        id: `nav-${i}`, el,
+        onActivate: () => { skinCategory = i; renderHome(); },
+      });
+    });
+    grid.unshift(navEls.map((_, i) => navStart + i));
+
+    // Start on the content, not the header — the header is where you go
+    // to change category, not where you begin.
+    focusRow = grid.length > 1 ? 1 : 0;
+    focusCol = 0;
+    applyFocus();
+  });
 }
 
 // ---------- Waydroid sub-grid ----------
@@ -246,6 +361,83 @@ async function openWaydroidHub(tile) {
     })),
   ];
   renderTileGrid(items);
+}
+
+// ---------- Apps library ----------
+// Everything installed on the machine, discovered from desktop entries, so
+// an app added from the App Centre appears here without touching
+// config.json. Laid out as rows, the same renderer the Spotify home uses.
+async function openAppsHub() {
+  view = 'apps';
+  viewHeading.hidden = false;
+  viewTitle.textContent = 'Apps — X to favourite · B to go back';
+  tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Looking for installed apps…</div>';
+
+  const result = await window.launcher.appsList();
+  if (!result.ok) {
+    reportError('apps-list', result.error);
+    tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Couldn\'t read installed apps — see error.log.</div>';
+    return;
+  }
+
+  const toTile = (app) => ({
+    id: `app:${app.id}`,
+    label: app.name,
+    subtitle: app.comment || '',
+    iconImage: app.icon ? `file://${app.icon}` : null,
+    color: app.isGame ? '#6C5CE7' : '#2D9CDB',
+    appId: app.id,
+    onActivate: (el) => launchInstalledApp(app.id, el),
+  });
+
+  const sections = [{
+    items: [{
+      id: '__back__',
+      label: '← Back',
+      subtitle: 'Home',
+      color: '#5A5D66',
+      onActivate: () => goHome(),
+    }],
+  }];
+
+  // Favourites and Recent are omitted entirely when empty rather than
+  // shown as empty rows — a row with nothing in it is just an obstacle to
+  // navigate past.
+  if (result.favourites.length) {
+    sections.push({ title: 'Favourites', items: result.favourites.map(toTile) });
+  }
+  if (result.recents.length) {
+    sections.push({ title: 'Recent', items: result.recents.map(toTile) });
+  }
+  if (result.applications.length) {
+    sections.push({ title: 'Applications', items: result.applications.map(toTile) });
+  }
+  if (result.games.length) {
+    sections.push({ title: 'Games', items: result.games.map(toTile) });
+  }
+
+  if (sections.length === 1) {
+    tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">No applications found.</div>';
+    return;
+  }
+
+  renderTileRows(sections);
+}
+
+async function launchInstalledApp(id, el) {
+  el.classList.add('launching');
+  const result = await window.launcher.appsLaunch(id);
+  setTimeout(() => el.classList.remove('launching'), 800);
+  if (!result.ok) reportError('apps-launch', result.error);
+}
+
+async function toggleAppFavourite(id) {
+  const result = await window.launcher.appsToggleFavourite(id);
+  if (!result.ok) {
+    reportError('apps-favourite', result.error);
+    return;
+  }
+  openAppsHub(); // re-render so the Favourites row reflects the change
 }
 
 // ---------- APK browser (Waydroid → Install APK) ----------
@@ -412,26 +604,48 @@ async function openSpotifyHome() {
     return;
   }
 
-  const sections = [
-    {
-      items: [
-        {
-          id: '__back__',
-          label: '← Back',
-          subtitle: 'Home',
-          color: '#5A5D66',
-          onActivate: () => goHome(),
-        },
-        {
-          id: '__search__',
-          label: '🔍 Search Spotify',
-          subtitle: 'Press A to type',
-          color: '#1DB954',
-          onActivate: () => openKeyboard('', runSpotifySearch),
-        },
-      ],
-    },
-  ];
+  // Mockup order: Made for You, Heavy Rotation, Your Playlists — then
+  // the history rows. Back and Search live on the rail now.
+  const sections = [];
+
+  // Spotify's own mixes, available only because the user follows them —
+  // the algorithmic endpoints themselves were withdrawn. Omitted entirely
+  // when nothing matches, rather than shown as an empty row.
+  if (result.madeForYou.length) {
+    sections.push({
+      title: 'Made for You',
+      items: result.madeForYou.map((pl) => spotifyPlayableTile({
+        id: pl.id, name: pl.name, image: pl.image, uri: pl.uri,
+      })),
+    });
+  }
+
+  if (result.topTracks.length) {
+    sections.push({
+      title: 'Heavy Rotation — X to queue',
+      items: result.topTracks.map((t) => spotifyPlayableTile(t)),
+    });
+  }
+
+  if (result.playlists.length) {
+    const pinnedIds = new Set(result.pinnedPlaylistIds || []);
+    // Pinned playlists first, in whatever order they were pinned.
+    const sortedPlaylists = [...result.playlists].sort(
+      (a, b) => Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id))
+    );
+    sections.push({
+      title: 'Your Playlists — X to pin/unpin',
+      library: true,
+      items: sortedPlaylists.map((pl) => spotifyPlayableTile({
+        id: pl.id,
+        name: pl.name,
+        subtitle: pinnedIds.has(pl.id) ? '📌 Pinned' : '',
+        image: pl.image,
+        uri: pl.uri,
+        playlistId: pl.id,
+      })),
+    });
+  }
 
   if (result.recentlyPlayed.length) {
     sections.push({
@@ -450,40 +664,80 @@ async function openSpotifyHome() {
     });
   }
 
-  if ((result.recentTracks || []).length) {
+  if (result.recentTracks.length) {
     sections.push({
       title: 'Recently Played Songs — X to queue',
       items: result.recentTracks.map((item) => spotifyPlayableTile(item)),
     });
   }
 
-  if (result.playlists.length) {
-    const pinnedIds = new Set(result.pinnedPlaylistIds || []);
-    // Pinned playlists first, in whatever order they were pinned.
-    const sortedPlaylists = [...result.playlists].sort(
-      (a, b) => Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id))
-    );
+  if (result.topArtists.length) {
     sections.push({
-      title: 'Your Playlists — X to pin/unpin',
-      items: sortedPlaylists.map((pl) => spotifyPlayableTile({
-        id: pl.id,
-        name: pl.name,
-        subtitle: pinnedIds.has(pl.id) ? '📌 Pinned' : '',
-        image: pl.image,
-        uri: pl.uri,
-        playlistId: pl.id,
-      })),
+      title: 'Your Top Artists',
+      items: result.topArtists.map((a) => spotifyPlayableTile(a)),
     });
   }
 
-  result.moodRows.forEach((row) => {
-    sections.push({
-      title: row.title,
-      items: row.items.map((item) => spotifyPlayableTile(item)),
-    });
-  });
+  renderTileRows(sections, heroFor(result), spotifyRail(sections));
+}
 
-  renderTileRows(sections);
+// Home, Search, Library, Settings. Library jumps focus to Your Playlists.
+function spotifyRail(sections) {
+  return [
+    { icon: '⌂', label: 'Home', onActivate: () => goHome() },
+    { icon: '🔍', label: 'Search', onActivate: () => openKeyboard('', runSpotifySearch) },
+    {
+      icon: '☰',
+      label: 'Library',
+      onActivate: () => {
+        // Grid rows are the hero row (when present) followed by one row
+        // per section, in order.
+        const offset = grid.length - sections.length;
+        const libraryRow = sections.findIndex((sec) => sec.library);
+        if (libraryRow === -1) return;
+        inRail = false;
+        focusRow = offset + libraryRow;
+        focusCol = 0;
+        applyFocus();
+      },
+    },
+    { icon: '⚙', label: 'Settings', onActivate: () => window.launcher.powerAction('settings') },
+  ];
+}
+
+// The hero is the single most-played thing this month — the piece that
+// makes the screen feel like a TV app rather than a list of lists. Falls
+// back through top track then recently played, so it's only absent when
+// there's genuinely no listening history.
+function heroFor(result) {
+  const artist = (result.topArtists || [])[0];
+  const track = (result.topTracks || [])[0];
+  const recent = (result.recentlyPlayed || [])[0];
+  const pick = artist || track || recent;
+  if (!pick || !pick.image) return null;
+
+  return {
+    image: pick.image,
+    eyebrow: artist ? 'Your top artist' : track ? 'Your top track' : 'Recently played',
+    title: pick.name,
+    subtitle: pick.subtitle || '',
+    actions: [
+      { label: '▶ Play', onActivate: (el) => playHero(pick.uri, false, el) },
+      { label: '🔀 Shuffle', onActivate: (el) => playHero(pick.uri, true, el) },
+    ],
+  };
+}
+
+// The two hero buttons differ only in shuffle, so each sets it explicitly
+// before playing — the saved preference follows, as it does from the
+// now-playing bar.
+async function playHero(uri, shuffle, el) {
+  const result = await window.launcher.spotify.setShuffle(shuffle);
+  if (!result.ok) {
+    reportError('spotify-shuffle', result.error);
+    return;
+  }
+  await playSpotifyItem(uri, el);
 }
 
 function spotifyPlayableTile(item) {
@@ -622,9 +876,19 @@ function tileInnerHTML(item) {
 
 // ---------- Generic tile grid rendering + 2D navigation ----------
 function renderTileGrid(items) {
-  tilesContainer.classList.remove('rows-mode');
+  tilesContainer.classList.remove('rows-mode', 'layout-list', 'layout-carousel');
+  // Only the home grid follows the layout preference. Sub-views (the
+  // Waydroid app list, the APK browser, Spotify's not-logged-in state)
+  // stay a plain grid — they're lists of many similar things, where a
+  // carousel would be slow to traverse and a list adds nothing.
+  if (view === 'home' && homeLayout !== 'grid') {
+    tilesContainer.classList.add(`layout-${homeLayout}`);
+  }
   tilesContainer.innerHTML = '';
   tileEls = [];
+  railCol = [];
+  inRail = false;
+  inNowPlaying = false;
 
   items.forEach((item) => {
     const el = document.createElement('div');
@@ -635,7 +899,7 @@ function renderTileGrid(items) {
     el.innerHTML = tileInnerHTML(item);
     el.addEventListener('click', () => item.onActivate(el));
     tilesContainer.appendChild(el);
-    tileEls.push({ id: item.id, el, onActivate: item.onActivate, playlistId: item.playlistId || null, trackUri: item.trackUri || null });
+    tileEls.push({ id: item.id, el, onActivate: item.onActivate, playlistId: item.playlistId || null, trackUri: item.trackUri || null, appId: item.appId || null });
   });
 
   requestAnimationFrame(buildGrid);
@@ -646,11 +910,68 @@ function renderTileGrid(items) {
 // Unlike renderTileGrid, the nav grid is built directly from `sections`
 // instead of measured from the DOM afterwards — each section is already
 // exactly one nav row, so there's nothing to detect.
-function renderTileRows(sections) {
+// `rail` (Spotify home only) is a list of { icon, label, onActivate },
+// drawn as a sticky icon column left of the content. `hero` is a
+// { image, eyebrow, title, subtitle, actions: [{ label, onActivate }] },
+// whose action buttons form the first focus row.
+function renderTileRows(sections, hero = null, rail = null) {
   tilesContainer.classList.add('rows-mode');
   tilesContainer.innerHTML = '';
   tileEls = [];
+  railCol = [];
+  inRail = false;
+  inNowPlaying = false;
+  railPos = 0;
   grid = [];
+
+  let contentEl = tilesContainer;
+  if (rail) {
+    const layoutEl = document.createElement('div');
+    layoutEl.className = 'rail-layout';
+    const railEl = document.createElement('div');
+    railEl.className = 'rail';
+    rail.forEach((item) => {
+      const el = document.createElement('button');
+      el.className = 'rail-btn';
+      el.textContent = item.icon;
+      el.title = item.label;
+      el.addEventListener('click', () => item.onActivate(el));
+      railEl.appendChild(el);
+      railCol.push(tileEls.length);
+      tileEls.push({ id: `__rail_${item.label}__`, el, onActivate: item.onActivate });
+    });
+    contentEl = document.createElement('div');
+    contentEl.className = 'rail-content';
+    layoutEl.append(railEl, contentEl);
+    tilesContainer.appendChild(layoutEl);
+  }
+
+  if (hero) {
+    const heroEl = document.createElement('div');
+    heroEl.className = 'hero';
+    heroEl.innerHTML = `
+      <div class="hero-art" style="background-image: url('${hero.image}')"></div>
+      <div class="hero-text">
+        <div class="hero-eyebrow">${hero.eyebrow}</div>
+        <div class="hero-title">${hero.title}</div>
+        <div class="hero-subtitle">${hero.subtitle}</div>
+        <div class="hero-actions"></div>
+      </div>
+    `;
+    const actionsEl = heroEl.querySelector('.hero-actions');
+    const heroRow = [];
+    hero.actions.forEach((action, i) => {
+      const el = document.createElement('button');
+      el.className = i === 0 ? 'hero-btn hero-btn--primary' : 'hero-btn';
+      el.textContent = action.label;
+      el.addEventListener('click', () => action.onActivate(el));
+      actionsEl.appendChild(el);
+      heroRow.push(tileEls.length);
+      tileEls.push({ id: `__hero_${i}__`, el, onActivate: action.onActivate });
+    });
+    contentEl.appendChild(heroEl);
+    grid.push(heroRow);
+  }
 
   sections.forEach((section) => {
     const rowEl = document.createElement('div');
@@ -677,7 +998,7 @@ function renderTileRows(sections) {
       el.addEventListener('click', () => item.onActivate(el));
       stripEl.appendChild(el);
       rowIndices.push(tileEls.length);
-      tileEls.push({ id: item.id, el, onActivate: item.onActivate, playlistId: item.playlistId || null, trackUri: item.trackUri || null });
+      tileEls.push({ id: item.id, el, onActivate: item.onActivate, playlistId: item.playlistId || null, trackUri: item.trackUri || null, appId: item.appId || null });
     });
 
     rowEl.appendChild(stripEl);
@@ -690,7 +1011,7 @@ function renderTileRows(sections) {
     rowEl.appendChild(scrollbarEl);
     wireRowScrollbar(stripEl, scrollbarEl, thumbEl);
 
-    tilesContainer.appendChild(rowEl);
+    contentEl.appendChild(rowEl);
     if (rowIndices.length) grid.push(rowIndices);
   });
 
@@ -777,20 +1098,93 @@ function buildGrid() {
 
 function applyFocus() {
   tileEls.forEach((t) => t.el.classList.remove('focused'));
-  const idx = grid[focusRow]?.[focusCol];
+  npButtons.forEach((b, i) => b.classList.toggle('focused', inNowPlaying && i === npFocus));
+  const idx = focusedIndex();
   if (idx == null) return;
   const target = tileEls[idx].el;
   target.classList.add('focused');
-  target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (inRail) return; // the rail is sticky — always on screen, nothing to scroll
+  // Anything above the first row (the Spotify hero) isn't focusable, so
+  // 'nearest' below would never scroll back up to it: once you'd moved
+  // down and back, the hero stayed scrolled out of view.
+  if (focusRow === 0) tilesContainer.scrollTop = 0;
+  // Carousel is built around a centred focus; the others just need the
+  // focused tile brought into view without moving more than necessary.
+  const inCarousel = tilesContainer.classList.contains('layout-carousel');
+  target.scrollIntoView({
+    block: 'nearest',
+    inline: inCarousel ? 'center' : 'nearest',
+    behavior: inCarousel ? 'smooth' : 'auto',
+  });
 }
 
+// Left/right walk every tile in order, crossing row boundaries; up/down
+// move between rows keeping the column.
+//
+// Horizontal movement used to stop at the end of a row. That was fine
+// while everything fitted on one line, but as soon as the grid wraps —
+// which it does at the largest font size, or on a narrow window — a tile
+// that wrapped onto its own row could only be reached with up/down. Now
+// right from the last tile of a row lands on the first of the next, so
+// every tile is reachable with left/right alone whatever the layout.
 function moveFocus(dRow, dCol) {
+  if (inNowPlaying) {
+    if (dRow < 0) {
+      leaveNowPlaying();
+      return;
+    }
+    npFocus = Math.max(0, Math.min(npButtons.length - 1, npFocus + dCol));
+    applyFocus();
+    return;
+  }
+  if (inRail) {
+    if (dCol > 0) {
+      inRail = false;
+      focusCol = 0;
+    } else if (dRow !== 0) {
+      railPos = Math.max(0, Math.min(railCol.length - 1, railPos + dRow));
+    }
+    applyFocus();
+    return;
+  }
   if (!grid.length) return;
-  let r = focusRow + dRow;
-  r = Math.max(0, Math.min(grid.length - 1, r));
-  let c = focusCol + dCol;
-  const rowLen = grid[r].length;
-  c = Math.max(0, Math.min(rowLen - 1, c));
+  // Left from the first tile of a row enters the rail, where there is one.
+  if (dCol < 0 && focusCol === 0 && railCol.length) {
+    inRail = true;
+    applyFocus();
+    return;
+  }
+
+  if (dCol !== 0) {
+    // Flatten to a single sequence, step through it, and map back.
+    const flat = [];
+    grid.forEach((row, r) => row.forEach((_, c) => flat.push([r, c])));
+    const pos = flat.findIndex(([r, c]) => r === focusRow && c === focusCol);
+    if (pos === -1) return;
+
+    const next = pos + dCol;
+    // Stop at the ends rather than cycling — wrapping from the last tile
+    // back to the first makes it easy to lose track of where you are.
+    if (next < 0 || next >= flat.length) return;
+
+    [focusRow, focusCol] = flat[next];
+    applyFocus();
+    return;
+  }
+
+  // Down from the bottom row enters the now-playing bar, while it's showing.
+  if (dRow > 0 && focusRow === grid.length - 1 && !keyboardOpen
+      && nowPlayingEl.classList.contains('visible')) {
+    inNowPlaying = true;
+    npFocus = NP_DEFAULT_FOCUS;
+    applyFocus();
+    return;
+  }
+
+  const r = Math.max(0, Math.min(grid.length - 1, focusRow + dRow));
+  // Shorter row below a longer one: keep as close to the same column as
+  // that row allows.
+  const c = Math.max(0, Math.min(grid[r].length - 1, focusCol));
   focusRow = r;
   focusCol = c;
   applyFocus();
@@ -830,8 +1224,26 @@ window.addEventListener('unhandledrejection', (e) => {
   reportError('unhandled-rejection', reason instanceof Error ? (reason.stack || reason.message) : String(reason));
 });
 
+// The one place that answers "which tile has focus" — rail or grid.
+function focusedIndex() {
+  if (inNowPlaying) return null;
+  return inRail ? railCol[railPos] : grid[focusRow]?.[focusCol];
+}
+
+function leaveNowPlaying() {
+  inNowPlaying = false;
+  applyFocus();
+  // The bar doesn't fade while focused; if playback is paused, let the
+  // usual fade-out timer start now.
+  refreshNowPlaying();
+}
+
 function activateFocused() {
-  const idx = grid[focusRow]?.[focusCol];
+  if (inNowPlaying) {
+    npButtons[npFocus].click();
+    return;
+  }
+  const idx = focusedIndex();
   if (idx == null) return;
   const t = tileEls[idx];
   t.onActivate(t.el);
@@ -845,15 +1257,16 @@ function activateFocused() {
 // and anywhere else it toggles shuffle — so the button always does the
 // most useful thing for whatever is focused.
 async function contextActionFocused() {
-  const idx = grid[focusRow]?.[focusCol];
+  const idx = focusedIndex();
   const tile = idx == null ? null : tileEls[idx];
+  if (tile?.appId) return toggleAppFavourite(tile.appId);
   if (tile?.playlistId) return togglePinFocused();
   if (tile?.trackUri) return queueFocused();
   return spotifyShuffle();
 }
 
 async function togglePinFocused() {
-  const idx = grid[focusRow]?.[focusCol];
+  const idx = focusedIndex();
   if (idx == null) return;
   const tile = tileEls[idx];
   if (!tile?.playlistId) return;
@@ -865,8 +1278,26 @@ async function togglePinFocused() {
   openSpotifyHome();
 }
 
+// Jump straight to the home grid from anywhere, however deep you are —
+// a folder in the APK browser, a Spotify search, a nested submenu. B walks
+// back out one level at a time, which is right for undoing a wrong turn
+// but tedious when you just want to start again somewhere else.
+// Any open overlay is dismissed first, so this is always a way out.
+function goHomeFromAnywhere() {
+  if (volumeOpen) closeVolume();
+  if (keyboardOpen) closeKeyboard();
+  if (powerMenuOpen) closePowerMenu();
+
+  submenuStack = [];
+  apkBrowserStack = [];
+  spotifyView = 'home';
+  renderHome();
+}
+
 function goBack() {
   if (view === 'waydroid') {
+    goHome();
+  } else if (view === 'apps') {
     goHome();
   } else if (view === 'apk-browser') {
     // Walk back out the way you came in, one folder per press, rather than
@@ -903,7 +1334,7 @@ let keyboardOnSubmit = null;
 let savedNav = null;
 
 function openKeyboard(initialQuery, onSubmit) {
-  savedNav = { grid, tileEls, focusRow, focusCol };
+  savedNav = { grid, tileEls, focusRow, focusCol, railCol, railPos, inRail };
   keyboardOpen = true;
   keyboardQuery = initialQuery || '';
   keyboardOnSubmit = onSubmit;
@@ -917,7 +1348,7 @@ function closeKeyboard() {
   keyboardOnSubmit = null;
   keyboardEl.classList.remove('open');
   if (savedNav) {
-    ({ grid, tileEls, focusRow, focusCol } = savedNav);
+    ({ grid, tileEls, focusRow, focusCol, railCol, railPos, inRail } = savedNav);
     savedNav = null;
     applyFocus();
   }
@@ -959,6 +1390,9 @@ function makeKeyEl(label, onActivate) {
 function renderKeyboardGrid() {
   keyboardKeysEl.innerHTML = '';
   tileEls = [];
+  railCol = [];
+  inRail = false;
+  inNowPlaying = false;
   grid = [];
 
   KEYBOARD_ROWS.forEach((row) => {
@@ -1113,6 +1547,12 @@ document.addEventListener('click', (e) => {
 
 // ---------- Keyboard navigation ----------
 document.addEventListener('keydown', (e) => {
+  // Checked before the overlay handlers so it's always an escape hatch.
+  // Only the dedicated Home key: 'h' is a character the on-screen keyboard
+  // needs for typing, so that binding lives in the main switch below where
+  // no overlay has focus.
+  if (e.key === 'Home') { goHomeFromAnywhere(); return; }
+
   if (volumeOpen) {
     switch (e.key) {
       case 'ArrowLeft': adjustVolume(-VOLUME_STEP); return;
@@ -1152,7 +1592,7 @@ document.addEventListener('keydown', (e) => {
     case 'ArrowLeft': moveFocus(0, -1); break;
     case 'ArrowRight': moveFocus(0, 1); break;
     case 'Enter': activateFocused(); break;
-    case 'Backspace': goBack(); break;
+    case 'Backspace': if (inNowPlaying) leaveNowPlaying(); else goBack(); break;
     case 'p': case 'P': openPowerMenu(); break;
     case 's': case 'S': window.launcher.powerAction('settings'); break;
     case ' ': spotifyToggle(); break;
@@ -1160,6 +1600,7 @@ document.addEventListener('keydown', (e) => {
     case ']': spotifyNext(); break;
     case 'x': case 'X': contextActionFocused(); break;
     case 'v': case 'V': openVolume(); break;
+    case 'h': case 'H': case 'Home': goHomeFromAnywhere(); break;
   }
 });
 
@@ -1172,7 +1613,6 @@ let lastButtonState = {};
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = pads[0];
-  const statusEl = document.getElementById('pad-status');
 
   // The Gamepad API keeps reporting input regardless of which window the
   // user is actually looking at, so without this check the launcher keeps
@@ -1183,23 +1623,26 @@ function pollGamepad() {
     // Drop the button state so a button still held when focus returns
     // isn't read as a fresh press.
     lastButtonState = {};
-    if (pad) {
-      statusEl.textContent = 'Controller handed to the running app';
-      statusEl.classList.remove('connected');
-    }
     requestAnimationFrame(pollGamepad);
     return;
   }
 
   if (!pad) {
-    statusEl.textContent = 'No controller detected';
-    statusEl.classList.remove('connected');
     requestAnimationFrame(pollGamepad);
     return;
   }
 
-  statusEl.textContent = `Connected: ${pad.id.slice(0, 40)}`;
-  statusEl.classList.add('connected');
+  // Handled before the overlay branches below, which return early — Home
+  // has to work from anywhere, including with the volume popup or the
+  // on-screen keyboard open, or it isn't an escape hatch.
+  const selectNow = pad.buttons[8]?.pressed;
+  if (selectNow && !lastButtonState[8]) {
+    lastButtonState[8] = selectNow;
+    goHomeFromAnywhere();
+    requestAnimationFrame(pollGamepad);
+    return;
+  }
+  lastButtonState[8] = selectNow;
 
   const now = Date.now();
   const dpadUp = pad.buttons[12]?.pressed;
@@ -1209,6 +1652,8 @@ function pollGamepad() {
 
   const stickX = pad.axes[0] || 0;
   const stickY = pad.axes[1] || 0;
+  const ltNow = pad.buttons[6]?.pressed;   // volume down
+  const rtNow = pad.buttons[7]?.pressed;   // volume up
 
   const up = dpadUp || stickY < -AXIS_THRESHOLD;
   const down = dpadDown || stickY > AXIS_THRESHOLD;
@@ -1217,8 +1662,8 @@ function pollGamepad() {
 
   if (volumeOpen) {
     if (now - lastMoveAt > REPEAT_MS) {
-      if (left) { adjustVolume(-VOLUME_STEP); lastMoveAt = now; }
-      else if (right) { adjustVolume(VOLUME_STEP); lastMoveAt = now; }
+      if (left || ltNow) { adjustVolume(-VOLUME_STEP); lastMoveAt = now; }
+      else if (right || rtNow) { adjustVolume(VOLUME_STEP); lastMoveAt = now; }
     }
     // B closes; everything else is ignored so a stray press can't launch
     // something while the popup has focus.
@@ -1246,6 +1691,14 @@ function pollGamepad() {
     }
   }
 
+  // LT/RT open the volume popup and take the first step; once it's open,
+  // the popup branch above handles held triggers like left/right.
+  if (!powerMenuOpen && !keyboardOpen && (ltNow || rtNow) && now - lastMoveAt > REPEAT_MS) {
+    const delta = ltNow ? -VOLUME_STEP : VOLUME_STEP;
+    lastMoveAt = now;
+    openVolume().then(() => { if (volumeOpen) adjustVolume(delta); });
+  }
+
   // Standard mapping: 0 = A, 1 = B, 2 = X, 3 = Y, 4 = LB, 5 = RB, 9 = Start
   const aPressed = pad.buttons[0]?.pressed;
   const bPressed = pad.buttons[1]?.pressed;
@@ -1262,6 +1715,7 @@ function pollGamepad() {
   if (bPressed && !lastButtonState[1]) {
     if (keyboardOpen) closeKeyboard();
     else if (powerMenuOpen) closePowerMenu();
+    else if (inNowPlaying) leaveNowPlaying();
     else goBack();
   }
   if (!powerMenuOpen && !keyboardOpen && xPressed && !lastButtonState[2]) contextActionFocused();
@@ -1305,6 +1759,10 @@ function hideNowPlayingNow() {
   clearTimeout(nowPlayingHideTimer);
   nowPlayingHideTimer = null;
   nowPlayingEl.classList.remove('visible');
+  if (inNowPlaying) {
+    inNowPlaying = false;
+    applyFocus();
+  }
 }
 
 async function refreshNowPlaying() {
@@ -1340,7 +1798,7 @@ async function refreshNowPlaying() {
   nowPlayingEl.classList.add('visible');
 
   clearTimeout(nowPlayingHideTimer);
-  nowPlayingHideTimer = state.isPlaying
+  nowPlayingHideTimer = state.isPlaying || inNowPlaying
     ? null
     : setTimeout(hideNowPlayingNow, NOW_PLAYING_HIDE_DELAY_MS);
 }
@@ -1421,7 +1879,7 @@ async function spotifyShuffle() {
 // Adds to the up-next queue instead of interrupting what's playing —
 // the "queue this" behaviour you'd expect from a music app.
 async function queueFocused() {
-  const idx = grid[focusRow]?.[focusCol];
+  const idx = focusedIndex();
   if (idx == null) return;
   const tile = tileEls[idx];
   if (!tile?.trackUri) return;
@@ -1568,11 +2026,11 @@ function autoContrastTextHex(bgHex) {
 }
 
 // ---------- Background image sampling (adaptive text color) ----------
-// Text sits in three fixed corners of the screen, so a single average over
-// the whole image is the wrong measure — a photo that's dark sky on top and
-// bright sand at the bottom averages to a mid-gray that suits neither the
-// clock nor the footer hints. Instead each region is sampled separately and
-// gets its own contrast decision.
+// Text sits in two fixed corners of the screen, so a single average over
+// the whole image is the wrong measure — a photo that's dark on the left and
+// bright on the right averages to a mid-gray that suits neither the clock
+// nor the weather. Instead each region is sampled separately and gets its
+// own contrast decision.
 //
 // Cost is negligible: the image is drawn once to a 32x32 off-screen canvas
 // (the downscale is hardware-accelerated), and we average ~1000 pixels —
@@ -1584,7 +2042,6 @@ const BG_SAMPLE_SIZE = 32;
 const BG_SAMPLE_REGIONS = {
   topLeft: [0, 0, 0.45, 0.25],      // clock + date
   topRight: [0.55, 0, 0.45, 0.25],   // weather
-  bottom: [0, 0.82, 1, 0.18],         // footer hint legend
 };
 
 // At the crossover above, whichever color we pick still gets ~4.58:1, which
@@ -1619,7 +2076,7 @@ function sampleRegion(pixels, canvasSize, [fx, fy, fw, fh]) {
   return { mean, stdDev: Math.sqrt(variance) };
 }
 
-// Resolves to { topLeft, topRight, bottom } of { textHex, uncertain },
+// Resolves to { topLeft, topRight } of { textHex, uncertain },
 // or null if the image can't be read (missing file, decode failure) — in
 // which case the caller just leaves the theme's own colors alone.
 function sampleBackgroundImage(imagePath) {
@@ -1659,7 +2116,6 @@ function applySampledBackgroundText(sample) {
   const regionVars = {
     topLeft: '--bg-text-topleft',
     topRight: '--bg-text-topright',
-    bottom: '--bg-text-bottom',
   };
 
   if (!sample) {
@@ -1667,7 +2123,7 @@ function applySampledBackgroundText(sample) {
       root.style.removeProperty(v);
       root.style.removeProperty(`${v}-dim`);
     });
-    document.body.classList.remove('bg-uncertain-topleft', 'bg-uncertain-topright', 'bg-uncertain-bottom');
+    document.body.classList.remove('bg-uncertain-topleft', 'bg-uncertain-topright');
     return;
   }
 
@@ -1693,7 +2149,7 @@ let customFontStyleEl = null;
 
 // autoTextHex: when set (solid-color background, no explicit font color
 // chosen), used as the text color's base instead of the theme default —
-// so clock/date/weather/hints text stays readable no matter which solid
+// so clock/date/weather text stays readable no matter which solid
 // color preset is picked, without needing the user to also pick a font
 // color by hand.
 function applyFont(font, autoTextHex) {
@@ -1751,7 +2207,7 @@ function applyFont(font, autoTextHex) {
   // Solid-background auto-contrast (autoTextHex, from applyAppSettings).
   // Feeds --bg-auto-text-color, which only --bg-text/--bg-text-dim read
   // from — used only by text sitting directly on the raw page background
-  // (clock, weather, footer hints, tile row titles), the only text an
+  // (clock, weather, tile row titles), the only text an
   // arbitrary background color can actually make unreadable. Kept
   // completely separate from --user-text-color above on purpose: those
   // two used to share one variable, which meant this auto-contrast color
@@ -1776,34 +2232,140 @@ function applyAppSettings(settings) {
     : null;
   applyFont(settings.font || { family: 'system', scale: 100, opacity: 100 }, autoTextHex);
 
+  const nextLayout = settings.homeLayout || 'grid';
+  const nextSkin = settings.skin || 'classic';
+  if (nextLayout !== homeLayout || nextSkin !== skin) {
+    homeLayout = nextLayout;
+    skin = nextSkin;
+    if (view === 'home') renderHome();
+  }
+
   if (settings.location) {
     clockSettings = { ...clockSettings, ...settings.location };
     restartClock();
   }
   if (settings.weather) {
+    // Refetch only when a weather setting actually changed. This used to
+    // run on every settings broadcast, so toggling an unrelated thing —
+    // skin, layout, theme — fired a request each time. Toggling back and
+    // forth hammered Open-Meteo until it rate-limited and returned a
+    // payload with no `current`, which is where the error flood came from.
+    const changed = JSON.stringify(settings.weather) !== JSON.stringify(weatherSettings);
     weatherSettings = { ...weatherSettings, ...settings.weather };
-    if (appConfig) loadWeather(appConfig);
+    if (appConfig && changed) loadWeather(appConfig, { force: true });
   }
 }
 
 window.launcher.onSettingsUpdated((settings) => applyAppSettings(settings));
 
+// The update check's network request runs here rather than in the main
+// process: main-process fetch uses Node's network stack, which on some
+// setups can't reach the network even when the app clearly can (it's what
+// broke the city search). This is the same path the weather lookup uses.
+window.launcher.onRunUpdateCheck(async ({ channel, repo, currentVersion }) => {
+  try {
+    if (!repo) {
+      window.launcher.sendUpdateCheckResult(channel, { ok: false, error: 'No repository configured.' });
+      return;
+    }
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (res.status === 404) {
+      window.launcher.sendUpdateCheckResult(channel, {
+        ok: true,
+        release: { latestVersion: null, updateAvailable: false, noReleases: true },
+      });
+      return;
+    }
+    if (!res.ok) {
+      window.launcher.sendUpdateCheckResult(channel, { ok: false, error: `GitHub returned ${res.status}` });
+      return;
+    }
+    const release = await res.json();
+    window.launcher.sendUpdateCheckResult(channel, {
+      ok: true,
+      release: parseGithubRelease(release, currentVersion),
+    });
+  } catch (err) {
+    window.launcher.sendUpdateCheckResult(channel, { ok: false, error: err.message });
+  }
+});
+
+// Mirrors updater.js — the renderer can't require() it under context
+// isolation, so the parsing lives here and the module stays the reference
+// for the same logic used elsewhere.
+function compareVersionsRenderer(a, b) {
+  const clean = (v) => String(v || '').trim().replace(/^v/i, '').split('-')[0];
+  const pa = clean(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = clean(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+function parseGithubRelease(release, currentVersion) {
+  if (!release || release.prerelease || release.draft) return { latestVersion: null, updateAvailable: false };
+  const latestVersion = String(release.tag_name || '').replace(/^v/i, '');
+  if (!latestVersion) return { latestVersion: null, updateAvailable: false };
+  const asset = (release.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+  return {
+    latestVersion,
+    updateAvailable: compareVersionsRenderer(latestVersion, currentVersion) > 0,
+    downloadUrl: asset?.browser_download_url || release.html_url || null,
+    releaseUrl: release.html_url || null,
+    releaseName: release.name || null,
+  };
+}
+
 // The weather location lives in config.json, so a change there needs to
 // refresh the widget too — not just app-settings changes.
 window.launcher.onConfigUpdated((config) => {
+  const tilesChanged = JSON.stringify(config.tiles) !== JSON.stringify(appConfig.tiles);
   appConfig = config;
-  loadWeather(appConfig);
+  loadWeather(appConfig, { force: true });
+  if (!tilesChanged) return;
+
+  // Tiles hold references to the config they were built from, and the
+  // submenu stack holds the submenu tile objects themselves, so anything
+  // built before this change is stale. Re-point the stack at the new
+  // objects by id; if a submenu on the path no longer exists, the path is
+  // gone and we're home.
+  let level = appConfig.tiles;
+  const refreshed = [];
+  for (const old of submenuStack) {
+    const next = level.find((t) => t.id === old.id);
+    if (!next) break;
+    refreshed.push(next);
+    level = next.tiles || [];
+  }
+  const pathSurvived = refreshed.length === submenuStack.length;
+  submenuStack = refreshed;
+
+  // Only the two views that show config tiles are redrawn; Spotify, the
+  // Apps library etc. pick up the new stack when you go back to them.
+  if (view === 'home') renderHome();
+  else if (view === 'submenu') {
+    if (pathSurvived) renderSubmenu();
+    else renderHome();
+  }
 });
 
 // ---------- Boot ----------
 (async function init() {
+  // Settings first: the home layout comes from here, and rendering before
+  // it's known would draw a grid and then immediately redraw as a list.
+  const appSettings = await window.launcher.getAppSettings();
+  homeLayout = appSettings.homeLayout || 'grid';
+  skin = appSettings.skin || 'classic';
+  applyAppSettings(appSettings);
+
   appConfig = await window.launcher.getConfig();
   renderHome();
   loadWeather(appConfig);
   setInterval(() => loadWeather(appConfig), 1000 * 60 * 15); // refresh every 15 min
-
-  const appSettings = await window.launcher.getAppSettings();
-  applyAppSettings(appSettings);
 
   refreshNowPlaying();
 })();
