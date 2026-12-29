@@ -282,7 +282,9 @@ let lastButtons = {};
 function pollPad() {
   const pad = (navigator.getGamepads ? navigator.getGamepads() : [])[0];
   if (!pad || !document.hasFocus()) {
-    lastButtons = {};
+    // Keep tracking what is held so a button still down when focus returns
+    // isn't read as a fresh press.
+    lastButtons = pad ? pad.buttons.map((b) => b.pressed) : [];
     requestAnimationFrame(pollPad);
     return;
   }

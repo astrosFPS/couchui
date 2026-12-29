@@ -13,6 +13,21 @@ migration step.
 
 ---
 
+## 0.9.11
+
+* Fixed a typo in `config.json` erasing every tile when the weather city was
+  changed.
+* Fixed Wi-Fi, Bluetooth, Spotify, app and file names being treated as HTML,
+  which let a nearby device's name run code in Settings.
+* Added Settings to the power menu, so it can be opened by controller from any
+  screen.
+* Fixed a button held while returning from another window counting as a new
+  press, in the launcher and in Settings.
+* Fixed a slow screen drawing over the one you had backed out to.
+* Fixed `update.sh` deleting tile images in `assets/tiles/`.
+* Stopped the spellcheck dictionary download from Google at startup.
+* Fixed parallel Spotify requests each refreshing the login token.
+
 ## 0.9.10
 
 * **Now-playing bar is controller-driven.** Down from the bottom row moves

@@ -144,6 +144,9 @@ let view = 'home';           // 'home' | 'waydroid' | 'spotify' | 'submenu'
 let spotifyView = 'home';    // 'home' | 'search' — sub-state within the 'spotify' view
 let submenuStack = [];       // stack of submenu tile objects — supports nested submenus
 let tileEls = [];
+// Bumped on every screen change. A loader that was awaiting data compares it
+// afterwards, so it can't draw over a screen the user has since moved to.
+let screenId = 0;
 let grid = [];                // rows of indices into tileEls, for 2D nav
 let focusRow = 0;
 let focusCol = 0;
@@ -221,6 +224,7 @@ function backFromSubmenu() {
 }
 
 function renderSubmenu() {
+  screenId++;
   view = 'submenu';
   const tile = submenuStack[submenuStack.length - 1];
   viewHeading.hidden = false;
@@ -261,6 +265,7 @@ function skinCategories() {
 }
 
 function renderHome() {
+  screenId++;
   view = 'home';
   submenuStack = [];
   viewHeading.hidden = true;
@@ -318,6 +323,7 @@ function renderHome() {
 
 // ---------- Waydroid sub-grid ----------
 async function openWaydroidHub(tile) {
+  const screen = ++screenId;
   view = 'waydroid';
   viewHeading.hidden = false;
   viewTitle.textContent = 'Android Apps — B to go back';
@@ -329,6 +335,7 @@ async function openWaydroidHub(tile) {
   }
 
   const result = await window.launcher.listWaydroidApps();
+  if (screen !== screenId) return;
   if (!result.ok) {
     reportError('waydroid-list', result.error);
     tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Couldn\'t load Android apps — see error.log for details.</div>';
@@ -368,12 +375,14 @@ async function openWaydroidHub(tile) {
 // an app added from the App Centre appears here without touching
 // config.json. Laid out as rows, the same renderer the Spotify home uses.
 async function openAppsHub() {
+  const screen = ++screenId;
   view = 'apps';
   viewHeading.hidden = false;
   viewTitle.textContent = 'Apps — X to favourite · B to go back';
   tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Looking for installed apps…</div>';
 
   const result = await window.launcher.appsList();
+  if (screen !== screenId) return;
   if (!result.ok) {
     reportError('apps-list', result.error);
     tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Couldn\'t read installed apps — see error.log.</div>';
@@ -458,10 +467,12 @@ async function openApkBrowser(tile) {
 }
 
 async function showApkDirectory(dirPath, { push = true } = {}) {
+  const screen = ++screenId;
   view = 'apk-browser';
   viewHeading.hidden = false;
 
   const result = await window.launcher.listDirectory({ dirPath, showAll: apkShowAllFiles });
+  if (screen !== screenId) return;
   if (!result.ok) {
     reportError('list-directory', `${dirPath}: ${result.error}`);
     // A missing or unreadable folder shouldn't strand you — fall back to
@@ -542,14 +553,16 @@ async function installApk(apkPath, el) {
   el.classList.add('launching');
   viewTitle.textContent = 'Installing… this can take a while — B to go back';
 
+  const screen = screenId;
   const result = await window.launcher.installApk(apkPath);
   el.classList.remove('launching');
 
   if (!result.ok) {
     reportError('install-apk', result.error);
-    viewTitle.textContent = 'Install failed — see error.log — B to go back';
+    if (screen === screenId) viewTitle.textContent = 'Install failed — see error.log — B to go back';
     return;
   }
+  if (screen !== screenId) return;
   // Back to the app list, which re-queries Waydroid — so the new app
   // appearing there is the confirmation, rather than trusting an exit code.
   openWaydroidHub(apkBrowserTile);
@@ -563,12 +576,14 @@ async function launchWaydroidApp(packageName, el) {
 
 // ---------- Spotify home (rows: search, jump back in, playlists, mood) ----------
 async function openSpotifyHome() {
+  const screen = ++screenId;
   view = 'spotify';
   spotifyView = 'home';
   viewHeading.hidden = false;
   viewTitle.textContent = 'Spotify — B to go back';
 
   const authResult = await window.launcher.spotify.isAuthed();
+  if (screen !== screenId) return;
   if (!authResult.authed) {
     renderTileGrid([
       {
@@ -598,6 +613,7 @@ async function openSpotifyHome() {
   tilesContainer.classList.remove('rows-mode');
   tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Loading Spotify…</div>';
   const result = await window.launcher.spotify.getHome();
+  if (screen !== screenId) return;
   if (!result.ok) {
     reportError('spotify-home', result.error);
     tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Couldn\'t load Spotify — see error.log for details.</div>';
@@ -657,6 +673,7 @@ async function openSpotifyHome() {
   // What's actually coming up next, so the queue is visible rather than
   // something you add to blindly.
   const queueResult = await window.launcher.spotify.getQueue();
+  if (screen !== screenId) return;
   if (queueResult.ok && queueResult.queue.length) {
     sections.push({
       title: 'Up Next',
@@ -765,12 +782,14 @@ async function playSpotifyItem(uri, el) {
 
 // ---------- Spotify search results ----------
 async function runSpotifySearch(query) {
+  const screen = ++screenId;
   spotifyView = 'search';
   viewTitle.textContent = `Spotify search: "${query}" — B to go back`;
   tilesContainer.classList.remove('rows-mode');
   tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Searching…</div>';
 
   const result = await window.launcher.spotify.search(query);
+  if (screen !== screenId) return;
   if (!result.ok) {
     reportError('spotify-search', result.error);
     tilesContainer.innerHTML = '<div class="tile-subtitle" style="padding:12px;">Search failed — see error.log for details.</div>';
@@ -851,7 +870,7 @@ function tileInnerHTML(item) {
   // that's moved or deleted degrades to a plain tile instead of looking
   // like a rendering fault.
   const icon = item.iconImage
-    ? `<div class="tile-icon tile-icon--image"><img src="${item.iconImage}" alt="" onerror="this.parentNode.style.display='none'" /></div>`
+    ? `<div class="tile-icon tile-icon--image"><img src="${escapeHtml(item.iconImage)}" alt="" onerror="this.parentNode.style.display='none'" /></div>`
     : (item.icon && ICONS[item.icon] ? `<div class="tile-icon">${ICONS[item.icon]}</div>` : '');
   if (item.image) {
     // Text lives in its own solid-colored panel below the artwork, not
@@ -860,17 +879,17 @@ function tileInnerHTML(item) {
     // and var(--text) always do, since they're the same pair used
     // everywhere else in the app.
     return `
-      <div class="tile-art" style="background-image: url('${item.image}')"></div>
+      <div class="tile-art" style="background-image: url('${escapeHtml(item.image)}')"></div>
       <div class="tile-text">
-        <div class="tile-label">${item.label}</div>
-        <div class="tile-subtitle">${item.subtitle || ''}</div>
+        <div class="tile-label">${escapeHtml(item.label)}</div>
+        <div class="tile-subtitle">${escapeHtml(item.subtitle || '')}</div>
       </div>
     `;
   }
   return `
       ${icon}
-      <div class="tile-label">${item.label}</div>
-      <div class="tile-subtitle">${item.subtitle || ''}</div>
+      <div class="tile-label">${escapeHtml(item.label)}</div>
+      <div class="tile-subtitle">${escapeHtml(item.subtitle || '')}</div>
     `;
 }
 
@@ -950,11 +969,11 @@ function renderTileRows(sections, hero = null, rail = null) {
     const heroEl = document.createElement('div');
     heroEl.className = 'hero';
     heroEl.innerHTML = `
-      <div class="hero-art" style="background-image: url('${hero.image}')"></div>
+      <div class="hero-art" style="background-image: url('${escapeHtml(hero.image)}')"></div>
       <div class="hero-text">
-        <div class="hero-eyebrow">${hero.eyebrow}</div>
-        <div class="hero-title">${hero.title}</div>
-        <div class="hero-subtitle">${hero.subtitle}</div>
+        <div class="hero-eyebrow">${escapeHtml(hero.eyebrow)}</div>
+        <div class="hero-title">${escapeHtml(hero.title)}</div>
+        <div class="hero-subtitle">${escapeHtml(hero.subtitle)}</div>
         <div class="hero-actions"></div>
       </div>
     `;
@@ -1506,10 +1525,10 @@ async function activatePowerItem() {
   const el = powerMenuItems[powerFocusIndex];
   const action = el.dataset.action;
 
-  if (action === 'exit') {
+  if (action === 'exit' || action === 'settings') {
     // Non-destructive — no confirmation needed.
     const result = await window.launcher.powerAction(action);
-    if (!result.ok) reportError('power-exit', result.error);
+    if (!result.ok) reportError(`power-${action}`, result.error);
     closePowerMenu();
     return;
   }
@@ -1620,9 +1639,9 @@ function pollGamepad() {
   // menu and CouchUI's tile grid at the same time. Apps that take focus
   // properly (Kodi) hid the bug; ones that don't, exposed it.
   if (!document.hasFocus()) {
-    // Drop the button state so a button still held when focus returns
+    // Keep tracking what is held so a button still down when focus returns
     // isn't read as a fresh press.
-    lastButtonState = {};
+    lastButtonState = pad ? pad.buttons.map((b) => b.pressed) : [];
     requestAnimationFrame(pollGamepad);
     return;
   }

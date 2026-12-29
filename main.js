@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -265,6 +265,9 @@ ipcMain.handle('set-window-mode', (event, mode) => {
 });
 
 app.whenReady().then(() => {
+  // With no languages set, Chromium never downloads a spellcheck dictionary
+  // from Google.
+  session.defaultSession.setSpellCheckerLanguages([]);
   createWindow();
   scheduleAutoUpdateChecks();
 });
@@ -578,12 +581,12 @@ ipcMain.handle('set-weather-display', (event, weather) => {
 // the rest of that file), so this writes there rather than app-settings.
 ipcMain.handle('set-weather-location', (event, { latitude, longitude, locationName }) => {
   try {
-    const config = loadConfig();
+    const config = readConfigRaw();
     config.weather = { ...config.weather, latitude, longitude, locationName };
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
-    if (mainWindow) mainWindow.webContents.send('config-updated', config);
+    writeConfigRaw(config);
     return { ok: true };
   } catch (err) {
+    logError('set-weather-location', err.message);
     return { ok: false, error: err.message };
   }
 });
