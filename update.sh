@@ -51,6 +51,7 @@ fi
 # the excludes protect the things that must not be clobbered: installed
 # dependencies, the error log, and any local git checkout.
 rsync -a --delete \
+  --filter 'protect assets/tiles/*' \
   --exclude 'node_modules' \
   --exclude 'error.log' \
   --exclude '.git' \

@@ -66,7 +66,7 @@ async function loadWifiList() {
   container.innerHTML = '<div class="empty-note">Scanning…</div>';
   const result = await window.settingsAPI.wifiList();
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-note">Couldn't list networks: ${result.error}</div>`;
+    container.innerHTML = `<div class="empty-note">Couldn't list networks: ${escapeHtml(result.error)}</div>`;
     return;
   }
   if (!result.networks.length) {
@@ -79,7 +79,7 @@ async function loadWifiList() {
     row.className = 'list-row';
     row.innerHTML = `
       <div class="list-row-main">
-        <span class="list-row-name ${net.connected ? 'connected' : ''}">${net.ssid}</span>
+        <span class="list-row-name ${net.connected ? 'connected' : ''}">${escapeHtml(net.ssid)}</span>
         <span class="list-row-sub">${net.secured ? 'Secured' : 'Open'} · signal ${net.signal}%</span>
       </div>
     `;
@@ -154,7 +154,7 @@ async function loadBtConnected() {
   const result = await window.settingsAPI.btConnected();
 
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-note">Couldn't read connected devices: ${result.error}</div>`;
+    container.innerHTML = `<div class="empty-note">Couldn't read connected devices: ${escapeHtml(result.error)}</div>`;
     return;
   }
   if (!result.devices.length) {
@@ -168,8 +168,8 @@ async function loadBtConnected() {
     row.className = 'list-row';
     row.innerHTML = `
       <div class="list-row-main">
-        <span class="list-row-name">${dev.name}</span>
-        <span class="list-row-sub">${dev.mac}</span>
+        <span class="list-row-name">${escapeHtml(dev.name)}</span>
+        <span class="list-row-sub">${escapeHtml(dev.mac)}</span>
       </div>
       <div class="device-meta">
         <span class="device-state">Connected</span>
@@ -207,7 +207,7 @@ document.getElementById('bt-scan-btn').addEventListener('click', async () => {
   container.innerHTML = '<div class="empty-note">Scanning (a few seconds)…</div>';
   const result = await window.settingsAPI.btScan();
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-note">Scan failed: ${result.error}</div>`;
+    container.innerHTML = `<div class="empty-note">Scan failed: ${escapeHtml(result.error)}</div>`;
     return;
   }
   if (!result.devices.length) {
@@ -220,8 +220,8 @@ document.getElementById('bt-scan-btn').addEventListener('click', async () => {
     row.className = 'list-row';
     row.innerHTML = `
       <div class="list-row-main">
-        <span class="list-row-name">${dev.name}</span>
-        <span class="list-row-sub">${dev.mac}</span>
+        <span class="list-row-name">${escapeHtml(dev.name)}</span>
+        <span class="list-row-sub">${escapeHtml(dev.mac)}</span>
       </div>
     `;
     const btn = document.createElement('button');
@@ -245,7 +245,7 @@ async function refreshStorage() {
   container.innerHTML = '<div class="empty-note">Reading storage…</div>';
   const result = await window.settingsAPI.getStorage();
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-note">Couldn't read storage: ${result.error}</div>`;
+    container.innerHTML = `<div class="empty-note">Couldn't read storage: ${escapeHtml(result.error)}</div>`;
     return;
   }
   if (!result.volumes.length) {
@@ -258,10 +258,10 @@ async function refreshStorage() {
     row.className = 'list-row';
     row.innerHTML = `
       <div class="list-row-main">
-        <span class="list-row-name">${v.target}</span>
-        <span class="list-row-sub">${v.source} · ${v.used} used of ${v.size}</span>
+        <span class="list-row-name">${escapeHtml(v.target)}</span>
+        <span class="list-row-sub">${escapeHtml(v.source)} · ${escapeHtml(v.used)} used of ${escapeHtml(v.size)}</span>
       </div>
-      <span class="list-row-sub">${v.pcent}</span>
+      <span class="list-row-sub">${escapeHtml(v.pcent)}</span>
     `;
     container.appendChild(row);
   });
@@ -310,8 +310,8 @@ function renderSlideshowList(images) {
     row.className = 'list-row';
     row.innerHTML = `
       <div class="list-row-main">
-        <span class="list-row-name">${imagePath.split('/').pop()}</span>
-        <span class="list-row-sub">${imagePath}</span>
+        <span class="list-row-name">${escapeHtml(imagePath.split('/').pop())}</span>
+        <span class="list-row-sub">${escapeHtml(imagePath)}</span>
       </div>
     `;
     const btn = document.createElement('button');
@@ -517,7 +517,7 @@ function setupCombo(inputEl, listEl, { getOptions, onPick, minChars = 0, filterL
     if (loadError) {
       // A failed lookup and a genuine no-such-place look identical
       // otherwise, which sends you hunting for the wrong problem.
-      listEl.innerHTML = `<div class="combo-empty">Couldn't search: ${loadError}</div>`;
+      listEl.innerHTML = `<div class="combo-empty">Couldn't search: ${escapeHtml(loadError)}</div>`;
       listEl.classList.add('open');
       return;
     }
@@ -530,7 +530,7 @@ function setupCombo(inputEl, listEl, { getOptions, onPick, minChars = 0, filterL
       const el = document.createElement('div');
       el.className = 'combo-option';
       el.innerHTML = o.sub
-        ? `${o.label}<span class="combo-option-sub">${o.sub}</span>`
+        ? `${escapeHtml(o.label)}<span class="combo-option-sub">${escapeHtml(o.sub)}</span>`
         : o.label;
       el.addEventListener('mousedown', (e) => {
         // mousedown, not click — blur would close the list first.
@@ -739,7 +739,7 @@ async function loadKdeDevices() {
   const result = await window.settingsAPI.kdeconnectDevices();
 
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-note">Couldn't list devices: ${result.error}</div>`;
+    container.innerHTML = `<div class="empty-note">Couldn't list devices: ${escapeHtml(result.error)}</div>`;
     return;
   }
   if (!result.devices.length) {
@@ -756,7 +756,7 @@ async function loadKdeDevices() {
       : 'Not paired';
     row.innerHTML = `
       <div class="list-row-main">
-        <span class="list-row-name${dev.paired && dev.reachable ? ' connected' : ''}">${dev.name}</span>
+        <span class="list-row-name${dev.paired && dev.reachable ? ' connected' : ''}">${escapeHtml(dev.name)}</span>
         <span class="list-row-sub">${state}</span>
       </div>
     `;
@@ -869,7 +869,7 @@ async function refreshShortcuts() {
   const result = await window.settingsAPI.getWebShortcuts();
 
   if (!result.ok) {
-    container.innerHTML = `<div class="empty-note">Couldn't read shortcuts: ${result.error}</div>`;
+    container.innerHTML = `<div class="empty-note">Couldn't read shortcuts: ${escapeHtml(result.error)}</div>`;
     return;
   }
   if (!result.shortcuts.length) {
@@ -884,9 +884,9 @@ async function refreshShortcuts() {
     row.innerHTML = `
       <div class="list-row-main">
         <span class="list-row-name">
-          <span class="shortcut-dot" style="background:${sc.color || '#E8622C'}"></span>${sc.label}
+          <span class="shortcut-dot" style="background:${escapeHtml(sc.color || '#E8622C')}"></span>${escapeHtml(sc.label)}
         </span>
-        <span class="list-row-sub">${sc.url}</span>
+        <span class="list-row-sub">${escapeHtml(sc.url)}</span>
       </div>
     `;
     const edit = document.createElement('button');

@@ -121,7 +121,16 @@ async function exchangeCode(clientId, redirectUri, code, verifier) {
   return tokens;
 }
 
-async function refreshTokens(clientId) {
+// Parallel API calls all notice an expired token at once; they share one
+// refresh so the refresh token is only sent once.
+let refreshInFlight = null;
+
+function refreshTokens(clientId) {
+  refreshInFlight ??= requestTokenRefresh(clientId).finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
+}
+
+async function requestTokenRefresh(clientId) {
   const stored = loadTokens();
   if (!stored || !stored.refresh_token) throw new Error('Not logged in');
 

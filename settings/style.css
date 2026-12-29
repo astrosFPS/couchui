@@ -520,3 +520,13 @@ h2 {
   font-size: 13px;
   user-select: text;
 }
+
+/* Controller focus (see gamepad.js) */
+.nav-item:focus-visible,
+.switch:focus-visible,
+.pane button:focus-visible,
+.pane select:focus-visible,
+.pane input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}

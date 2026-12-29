@@ -13,6 +13,21 @@ migration step.
 
 ---
 
+## 0.8.3
+
+* Fixed a typo in `config.json` erasing every tile when the weather city was
+  changed.
+* Fixed Wi-Fi, Bluetooth, Spotify and file names being treated as HTML, which
+  let a nearby device's name run code in Settings.
+* Added Settings to the power menu and controller navigation to the Settings
+  window.
+* Fixed a button held while returning from another window counting as a new
+  press.
+* Fixed a slow screen drawing over the one you had backed out to.
+* Fixed `update.sh` deleting tile images in `assets/tiles/`.
+* Stopped the spellcheck dictionary download from Google at startup.
+* Fixed parallel Spotify requests each refreshing the login token.
+
 ## 0.8.2
 
 * Added rotation to `error.log`: at 1 MB it rolls to `error.log.1`, keeping

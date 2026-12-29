@@ -158,7 +158,11 @@ time you open the hub — no config editing needed.
 
 Top-right, next to the clock, there's a power button (⏻). Open it by
 clicking it, pressing **P** on a keyboard, or pressing **Start** on the
-controller. It has three options:
+controller. It has four options:
+
+- **Settings** — opens the Settings window. With a controller, use the D-pad
+  to move, **A** to select and **B** to go back or close. Text fields, the
+  colour picker and file choosers still need a mouse or keyboard.
 
 - **Exit to Desktop** — quits the launcher immediately, dropping you back to
   whatever's underneath (your normal Ubuntu desktop, if you're running this
