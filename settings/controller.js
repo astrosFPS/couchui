@@ -334,7 +334,9 @@ function pollPad() {
 
 // Re-apply focus when the pane changes, since its controls are replaced.
 const paneObserver = new MutationObserver(() => {
-  if (zone === 'pane' && !currentItems().length) backToSidebar();
+  if (zone !== 'pane') return;
+  if (currentItems().length) applyFocus();
+  else backToSidebar();
 });
 document.querySelectorAll('.pane').forEach((p) => {
   paneObserver.observe(p, { childList: true, subtree: true });

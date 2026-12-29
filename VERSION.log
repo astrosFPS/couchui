@@ -13,6 +13,17 @@ migration step.
 
 ---
 
+## 0.9.12
+
+* Fixed favouriting an app moving the highlight to Back.
+* Fixed apps you have hidden in your own applications folder still showing.
+* Fixed `--option="two words"` in an app's launch line being split in two.
+* Fixed the controller highlight disappearing when a Settings pane redraws.
+* Fixed the Audio pane finding no devices on a non-English system.
+* "Last checked" now records successful update checks only.
+* Fixed automatic update checks never running on a machine switched off daily:
+  an overdue check now runs at startup.
+
 ## 0.9.11
 
 * Fixed a typo in `config.json` erasing every tile when the weather city was

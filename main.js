@@ -501,27 +501,40 @@ ipcMain.handle('choose-custom-font', async () => {
 // (manual check, the auto-check toggle, and its schedule) is fully wired
 // and ready for whenever that stub is filled in.
 const AUTO_UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
+// How often to look whether a check is due. Much shorter than the interval, so
+// a machine that is switched off every night still gets checked.
+const AUTO_UPDATE_POLL_MS = 60 * 60 * 1000; // 1h
 let autoUpdateTimer = null;
 
+async function runDueUpdateCheck() {
+  const { autoCheck, lastChecked } = settingsStore.load().updates;
+  if (!autoCheck) return;
+  if (lastChecked && Date.now() - Date.parse(lastChecked) < AUTO_UPDATE_CHECK_INTERVAL_MS) return;
+  if (!loadConfig().updates?.repo || loadConfig().updates.repo.startsWith('YOUR_GITHUB_USER')) return;
+  try {
+    const result = await requestUpdateCheck();
+    if (!result.ok) {
+      logError('auto-update-check', result.error);
+      return;
+    }
+    const data = settingsStore.load();
+    data.updates.lastChecked = new Date().toISOString();
+    settingsStore.save(data);
+    broadcastSettings(data);
+    if (result.release?.updateAvailable) {
+      logError('auto-update-check', `Update available: v${result.release.latestVersion}`);
+    }
+  } catch (err) {
+    logError('auto-update-check', err.message);
+  }
+}
+
+// The request runs in the launcher window, so the first look waits for it.
 function scheduleAutoUpdateChecks() {
   clearInterval(autoUpdateTimer);
-  autoUpdateTimer = null;
-  const data = settingsStore.load();
-  if (!data.updates.autoCheck) return;
-  autoUpdateTimer = setInterval(async () => {
-    try {
-      const result = await requestUpdateCheck();
-      const d = settingsStore.load();
-      d.updates.lastChecked = new Date().toISOString();
-      settingsStore.save(d);
-      broadcastSettings(d);
-      if (result.ok && result.release?.updateAvailable) {
-        logError('auto-update-check', `Update available: v${result.release.latestVersion}`);
-      }
-    } catch (err) {
-      logError('auto-update-check', err.message);
-    }
-  }, AUTO_UPDATE_CHECK_INTERVAL_MS);
+  autoUpdateTimer = setInterval(runDueUpdateCheck, AUTO_UPDATE_POLL_MS);
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', runDueUpdateCheck);
+  else runDueUpdateCheck();
 }
 
 ipcMain.handle('get-app-version', () => app.getVersion());
@@ -643,14 +656,13 @@ ipcMain.handle('check-for-update', async () => {
     }
 
     const result = await requestUpdateCheck();
+    if (!result.ok) {
+      return { ok: false, configured: true, checkedAt, error: result.error };
+    }
     const data = settingsStore.load();
     data.updates.lastChecked = checkedAt;
     settingsStore.save(data);
     broadcastSettings(data);
-
-    if (!result.ok) {
-      return { ok: false, configured: true, checkedAt, error: result.error };
-    }
     return {
       ok: true,
       configured: true,
@@ -976,10 +988,13 @@ function parsePactlDevices(stdout, kind) {
 }
 
 ipcMain.handle('audio-devices', async () => {
+  // pactl translates its field names, and the parser reads the English ones.
+  // C.UTF-8 rather than C so non-ASCII device names survive.
+  const pactlEnv = { ...process.env, LC_ALL: 'C.UTF-8' };
   try {
     const [sinks, sources, defSink, defSource] = await Promise.all([
-      execFileAsync('pactl', ['list', 'sinks'], { timeout: 6000 }),
-      execFileAsync('pactl', ['list', 'sources'], { timeout: 6000 }),
+      execFileAsync('pactl', ['list', 'sinks'], { timeout: 6000, env: pactlEnv }),
+      execFileAsync('pactl', ['list', 'sources'], { timeout: 6000, env: pactlEnv }),
       execFileAsync('pactl', ['get-default-sink'], { timeout: 5000 }).catch(() => ({ stdout: '' })),
       execFileAsync('pactl', ['get-default-source'], { timeout: 5000 }).catch(() => ({ stdout: '' })),
     ]);

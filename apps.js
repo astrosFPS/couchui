@@ -114,9 +114,11 @@ function cleanExec(exec) {
   const cleaned = exec.replace(/%[fFuUdDnNickvm]/g, '').trim();
   if (!cleaned) return null;
 
-  // Split respecting quotes, so a path with spaces survives.
-  const parts = cleaned.match(/"[^"]*"|\S+/g) || [];
-  const args = parts.map((p) => p.replace(/^"|"$/g, ''));
+  // Split respecting quotes, which may start part-way through an argument
+  // (--title="My Show"). Inside quotes the spec escapes " ` $ and \.
+  const parts = cleaned.match(/(?:"(?:\\.|[^"\\])*"|[^\s"])+/g) || [];
+  const args = parts.map((part) => part.replace(/"((?:\\.|[^"\\])*)"/g,
+    (match, quoted) => quoted.replace(/\\(["`$\\])/g, '$1')));
   const command = args.shift();
   return command ? { command, args } : null;
 }
@@ -126,7 +128,8 @@ function isGame(entry) {
 }
 
 function scanApplications() {
-  const seen = new Map();   // keyed by desktop file name, so earlier dirs win
+  const found = [];
+  const seen = new Set();   // desktop file names; earlier dirs win, even to hide
 
   for (const dir of applicationDirs()) {
     let files;
@@ -145,6 +148,7 @@ function scanApplications() {
       } catch (err) {
         continue;
       }
+      seen.add(file);
 
       // Hidden and NoDisplay entries are deliberately not user-facing, and
       // terminal apps have nothing useful to show on a TV.
@@ -156,7 +160,7 @@ function scanApplications() {
       const launch = cleanExec(entry.Exec);
       if (!launch) continue;
 
-      seen.set(file, {
+      found.push({
         id: file.replace(/\.desktop$/, ''),
         name: entry.Name,
         comment: entry.Comment || '',
@@ -168,7 +172,7 @@ function scanApplications() {
     }
   }
 
-  return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name));
+  return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 module.exports = { scanApplications, parseDesktopEntry, cleanExec, resolveIcon };

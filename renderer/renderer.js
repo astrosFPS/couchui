@@ -374,7 +374,9 @@ async function openWaydroidHub(tile) {
 // Everything installed on the machine, discovered from desktop entries, so
 // an app added from the App Centre appears here without touching
 // config.json. Laid out as rows, the same renderer the Spotify home uses.
-async function openAppsHub() {
+// `keep` is the tile to focus once drawn: { id, row }, where row is the
+// heading it was under.
+async function openAppsHub(keep = null) {
   const screen = ++screenId;
   view = 'apps';
   viewHeading.hidden = false;
@@ -431,6 +433,23 @@ async function openAppsHub() {
   }
 
   renderTileRows(sections);
+  if (keep) focusAppTile(keep);
+}
+
+function appRowTitle(el) {
+  return el.closest('.tile-row').querySelector('.tile-row-title')?.textContent;
+}
+
+// The same app can appear in several rows. Stay in the row it was in, or take
+// its first appearance if it has left that row.
+function focusAppTile({ id, row }) {
+  const matches = grid.flatMap((cells, r) => cells.map((index, c) => ({ r, c, tile: tileEls[index] })))
+    .filter((m) => m.tile.appId === id);
+  const target = matches.find((m) => appRowTitle(m.tile.el) === row) || matches[0];
+  if (!target) return;
+  focusRow = target.r;
+  focusCol = target.c;
+  applyFocus();
 }
 
 async function launchInstalledApp(id, el) {
@@ -440,13 +459,14 @@ async function launchInstalledApp(id, el) {
   if (!result.ok) reportError('apps-launch', result.error);
 }
 
-async function toggleAppFavourite(id) {
+async function toggleAppFavourite(id, el) {
+  const keep = { id, row: appRowTitle(el) };
   const result = await window.launcher.appsToggleFavourite(id);
   if (!result.ok) {
     reportError('apps-favourite', result.error);
     return;
   }
-  openAppsHub(); // re-render so the Favourites row reflects the change
+  openAppsHub(keep); // re-render so the Favourites row reflects the change
 }
 
 // ---------- APK browser (Waydroid → Install APK) ----------
@@ -1278,7 +1298,7 @@ function activateFocused() {
 async function contextActionFocused() {
   const idx = focusedIndex();
   const tile = idx == null ? null : tileEls[idx];
-  if (tile?.appId) return toggleAppFavourite(tile.appId);
+  if (tile?.appId) return toggleAppFavourite(tile.appId, tile.el);
   if (tile?.playlistId) return togglePinFocused();
   if (tile?.trackUri) return queueFocused();
   return spotifyShuffle();
